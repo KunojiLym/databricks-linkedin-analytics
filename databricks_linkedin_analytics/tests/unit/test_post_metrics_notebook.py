@@ -12,7 +12,8 @@ NOTEBOOK = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs/1.
 
 @pytest.mark.parametrize(('layout', 'case'), [('legacy', 'valid'), ('single', 'valid'),
     ('single', 'no_demographics'), ('legacy', 'duplicate_identity'), ('single', 'duplicate_identity'),
-    ('legacy', 'extra_columns'), ('single', 'extra_columns'), ('single', 'malformed_demographics')])
+    ('legacy', 'extra_columns'), ('single', 'extra_columns'), ('single', 'malformed_demographics'),
+    ('single', 'populated_preamble'), ('single', 'duplicate_category'), ('single', 'blank_preamble')])
 def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path, monkeypatch, layout, case):
     workbook = tmp_path / 'post.xlsx'
     rows = [
@@ -33,6 +34,9 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         else:
             all_rows = [r + [None] for r in rows] + [['Post viewer demographics', None, None],
                         ['Wrong heading' if case == 'malformed_demographics' else 'Category', 'Value', '%'], *demographic]
+            if case in ('populated_preamble', 'blank_preamble'):
+                all_rows.insert(len(rows) + 1, ['unexpected', None, None] if case == 'populated_preamble' else [None, None, None])
+            if case == 'duplicate_category': all_rows.append(['Category', 'Value', '%'])
             if case == 'no_demographics': all_rows = [r + [None] for r in rows]
             if case == 'extra_columns': all_rows = [r + ['unsupported'] for r in all_rows]
             pd.DataFrame(all_rows).to_excel(writer, sheet_name='Post analytics', header=False, index=False)
@@ -86,7 +90,7 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
             exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
     cell = next(c for c in cells if '# 2. execute the ingestion' in c and 'post_details_record' in c)
     exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
-    if case not in ('valid', 'no_demographics'):
+    if case not in ('valid', 'no_demographics', 'blank_preamble'):
         assert records == [] and fetches == []
         assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/errors/' + filename)]
         return

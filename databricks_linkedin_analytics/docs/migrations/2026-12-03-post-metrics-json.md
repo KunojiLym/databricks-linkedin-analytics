@@ -48,6 +48,7 @@ data-recovery operation that accounts for subsequent writes.
 Two synthetic XLSX notebook regressions failed before the fix. The expanded
 suite validates both layouts, absent demographics, repeated metrics, null/zero
 distinctions, quotes, unsupported values and refusal before external calls for
-ambiguous identities or layouts. The complete local unit suite passes 67 tests.
+ambiguous identities or layouts, including populated preamble rows and repeated
+demographics headers. Blank preambles remain accepted. The complete local unit suite passes 70 tests.
 Notebook cases use real Excel parsing with fake HTTP, Delta and filesystem
 sinks; they are not Databricks deployment or transaction-recovery acceptance.
