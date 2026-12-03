@@ -14,6 +14,30 @@ refuse before silver writes. Patch-only post identities survive. Missing body
 text stays null even when a title is known. The reference bundle also refuses
 conflicting publication timestamps instead of choosing an arbitrary snapshot.
 
+## Current-workbook identity seeding
+
+Daily ingestion seeds the posts table once from the union of both reviewed
+TOP POSTS blocks in the workbook being processed. Engagement-only identities and
+complementary publication dates are included; empty blocks do not erase existing
+post metadata. This step follows staging writes and precedes the confirmed archive
+move. A failed or uncertain metadata write leaves the input available for
+reconciliation; the inserts are idempotent under the existing exclusive-writer
+requirement. The writes and file move are not one transaction.
+
+The daily task requires an explicit `BRONZE_POSTS_TABLE` parameter, wired from the
+bundle's `bronze_post_metadata_table` variable. Missing or invalid values refuse
+before source discovery instead of selecting a default destination. The later
+post-ingestion task only initializes/validates an empty posts projection when
+necessary; it does not enumerate or union retained ranking stages. Unused daily
+catalog counts have also been removed.
+
+Retained stages are recovery evidence, not an automatic metadata backfill queue.
+For existing history, preserve originals and current posts versions, review an
+explicit input inventory and replay selected workbooks through the revised daily
+path into candidate targets. Do not re-enable a prefix-wide table scan. Legacy
+staging schemas, source ordering, shared-writer exclusion and native permissions
+still need the migration checks below.
+
 ## Operator acceptance
 
 1. Preserve table versions and original input/patch files. Inventory current
@@ -44,13 +68,12 @@ Implementation: [shared helper](../../src/linkedin_analytics_jobs/utils/pipeline
 
 ## Gold report compatibility
 
-The existing `post_id` report label now falls back to the source post URL when a
-canonical link is absent or has no recognized slug. Missing publication dates
-use an explicit `unknown-date` prefix. Known date/slug labels retain their format;
-new posts remain distinguishable without enrichment. The posts join uses the
-configured silver catalog/schema/table.
+The later ranked-post correction uses the exact source URL as `post_id`, retaining
+separate source identities even when their canonical metadata links match. Unknown
+publication dates stay null. This supersedes the earlier date/slug display-label
+fallback described in this review's first revision.
 
-This field is a display label, not an immutable entity key: it can change when
-metadata is corrected, and known slugs are not guaranteed globally unique. Check
-dashboard grouping and saved filters during native acceptance; source URL is the
-query join/partition identity. Durable cross-alias identity remains separate work.
+Review saved dashboard grouping/filters and recreate affected materialized views
+as part of the [ranked-post migration](2026-12-04-ranked-post-projections.md).
+Existing views are not upgraded by CREATE IF NOT EXISTS. A source URL is the
+observation key; equivalence between different URL aliases remains separate work.

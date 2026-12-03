@@ -99,8 +99,11 @@ cross-job writer coordination or a durable acquisition/file-completion ledger.
 
 Personal metadata seeding reads only the impressions/engagements stages for inputs
 successfully written and routed in the current run. Retained older stages, including
-legacy schemas, do not enter that union. The reference post-ingestion seeding scan
-still needs a bounded per-run source manifest before scale acceptance.
+legacy schemas, do not enter that union. The reference daily-ingestion path now
+seeds directly from both ranking blocks of the current workbook before its confirmed
+archive move; the post job no longer scans retained stages. Review explicit original
+workbooks for historical metadata backfill. Native scale/permissions, source ordering
+and exclusive-writer acceptance remain required.
 
 Empty stages retain an explicit report-date binding in analytics_date column
 metadata. Missing or mismatched bindings refuse; migration must restore them from

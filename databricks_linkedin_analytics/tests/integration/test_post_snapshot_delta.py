@@ -227,7 +227,9 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
         values = [] if empty else [('one', datetime(2025, 10, 1), datetime(2025, 10, 2), 'file-one', datetime(2025, 10, 2)),
                                    ('new', datetime(2025, 10, 2), datetime(2025, 10, 3), 'file-new', datetime(2025, 10, 3))]
         spark.createDataFrame(values, 'post_url string, post_publish_date timestamp, ingestion_timestamp timestamp, source_file string, source_file_timestamp timestamp').write.format('delta').saveAsTable(impressions)
-        # The personal pipeline scans an entire schema; isolate its synthetic input.
+        # Daily ingestion now seeds this bounded workbook projection before archival.
+        metadata.seed_pipeline_posts(spark, posts, spark.table(impressions))
+        # Old stages may have incompatible schemas and must not be read by the post job.
         from unittest.mock import patch
         from delta.tables import DeltaTable
         native_for_name = DeltaTable.forName
@@ -235,7 +237,7 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
         # remove this fixture's local catalog prefix, retaining real Delta I/O.
         def local_for_name(session, name):
             return native_for_name(session, name.removeprefix('spark_catalog.'))
-        with patch.object(spark.catalog, 'listTables', return_value=[type('Table', (), {'name': impressions})()]), \
+        with patch.object(spark.catalog, 'listTables', side_effect=AssertionError('Unexpected retained-stage scan')), \
              patch.object(DeltaTable, 'forName', side_effect=local_for_name):
             for file in NOTEBOOK_PATHS:
                 notebook = json.loads(file.read_text(encoding='utf-8'))

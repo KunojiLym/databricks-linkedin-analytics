@@ -109,6 +109,7 @@ resources:
               BRONZE_DISCOVERY_TABLE: ${var.bronze_profile_discovery_metrics_table}
               BRONZE_TOTALS_TABLE: ${var.bronze_profile_metrics_table}
               BRONZE_FOLLOWERS_TABLE: ${var.bronze_profile_followers_table}
+              BRONZE_POSTS_TABLE: ${var.bronze_post_metadata_table}
 
               BRONZE_IMPRESSIONS_TABLE: ${var.bronze_staging_impressions_prefix}
               BRONZE_ENGAGEMENTS_TABLE: ${var.bronze_staging_engagements_prefix}
