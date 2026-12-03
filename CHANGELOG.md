@@ -7,6 +7,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-03]
 
 ### Fixed
+- Capture and key post workbooks by profile/bytes, retain first-commit snapshots on sequential replay, preserve unknown analytics dates, and use explicit Spark types. Refuse unmigrated targets and stop routing after uncertain writes/moves; add real local Delta tests. [Migration and limits](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-source-snapshots.md).
 - Preserve post metric rows, repeated labels and missing values in versioned JSON; reject ambiguous identity fields and unsupported populated sections before writes. See the [payload compatibility note](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-metrics-json.md). Existing rows are not rewritten.
 - Preserve final daily rows and missing engagement/follower metrics; explicitly validate dates and footer labels before table writes. Add synthetic XLSX and notebook-helper parity regressions. No live migration.
 

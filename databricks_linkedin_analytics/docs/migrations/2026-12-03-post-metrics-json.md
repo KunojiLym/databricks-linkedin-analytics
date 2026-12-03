@@ -32,11 +32,13 @@ does not read these two metric payloads, but external consumers must be checked.
    is supplied by this change. Check the first newly ingested payloads for
    `version = 1` and expected row/column arrays.
 
-The current snapshot key still uses processing date for the new export format;
-replaying on another day can create another observation. Do not bulk-reingest
-historical workbooks as a JSON backfill until that replay problem is resolved.
-Missing-date MERGE behavior, inferred Spark schema, URL enrichment, timestamp
-provenance and crash recovery remain separate acceptance work.
+The initial JSON fix retained the old processing-date key. The subsequent
+[source-snapshot migration](2026-12-03-post-source-snapshots.md) replaces it with
+profile/byte identity, explicit types and insert-only sequential replay. That
+follow-up requires a reviewed target-schema migration as well as this payload
+compatibility work. Do not bulk-reingest before reviewing both migration notes.
+Acquisition provenance, concurrent writers, URL enrichment, timestamp meaning
+and native crash recovery remain separate acceptance work.
 
 ## Rollback and tests
 

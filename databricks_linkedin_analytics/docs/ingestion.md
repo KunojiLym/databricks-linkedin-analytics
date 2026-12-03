@@ -21,7 +21,7 @@ Maps to the following posts in [Build Your Own LinkedIn Analytics](https://www.y
 ## Design patterns
 - Use Delta for ACID and upsert operations
 - Include a `_metadata` or `ingestion_audit` columns to track source path and ingestion status
-- For idempotency, use a dedup key (e.g., file checksum or (post_id, date))
+- Post details use profile/byte-checksum source identities for sequential replay; see the [migration and single-writer limits](migrations/2026-12-03-post-source-snapshots.md). A nullable post/date pair is not a reliable snapshot identity.
 
 ## Execution
 - Prefer running notebooks on Databricks clusters (Jobs). Use `papermill` for parameterized runs.
@@ -39,7 +39,7 @@ This repository assumes Excel files are already in the landing volume. The actua
 2. Create `pending/` and `processed/` subdirectories
 3. Manually download Excel files from LinkedIn analytics interface and upload to the `pending/` folder
 4. Configure `resources/variables.yml` with the landing volume path
-5. Run the bronze ingestion notebooks, which will move processed files to the `processed/` folder
+5. Run the bronze ingestion notebooks only after their schema/input preflights. Successful files move to `processed/`; uncertain post snapshot writes/moves stop for reconciliation rather than being classified as parse errors.
 
 ## Troubleshooting
 - If files aren't being discovered, verify they're in the `pending/` folder of the landing volume configured in `resources/variables.yml`

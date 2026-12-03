@@ -1,5 +1,7 @@
 """Execute the real post-details cell with real XLSX input and fake external sinks."""
 import json
+import builtins
+import hashlib
 from pathlib import Path
 import sys
 import types
@@ -13,7 +15,8 @@ NOTEBOOK = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs/1.
 @pytest.mark.parametrize(('layout', 'case'), [('legacy', 'valid'), ('single', 'valid'),
     ('single', 'no_demographics'), ('legacy', 'duplicate_identity'), ('single', 'duplicate_identity'),
     ('legacy', 'extra_columns'), ('single', 'extra_columns'), ('single', 'malformed_demographics'),
-    ('single', 'populated_preamble'), ('single', 'duplicate_category'), ('single', 'blank_preamble')])
+    ('single', 'populated_preamble'), ('single', 'duplicate_category'), ('single', 'blank_preamble'),
+    ('single', 'write_failure'), ('single', 'source_changed'), ('single', 'move_failed'), ('single', 'move_raises')])
 def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path, monkeypatch, layout, case):
     workbook = tmp_path / 'post.xlsx'
     rows = [
@@ -44,16 +47,11 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
     # Resolve only the synthetic volume path to this real workbook.
     filename = 'SinglePostAnalytics_Test_123.xlsx'
     volume_path = '/Volumes/landing/linkedin/posts/pending/' + filename
-    real_excel, real_read = pd.ExcelFile, pd.read_excel
-    class Excel(real_excel):
-        def __init__(self, path, *args, **kw):
-            assert path in (volume_path, workbook)
-            super().__init__(workbook, *args, **kw)
-    def read(path, *args, **kw):
-        assert path == volume_path
-        return real_read(workbook, *args, **kw)
-    monkeypatch.setattr(pd, 'ExcelFile', Excel)
-    monkeypatch.setattr(pd, 'read_excel', read)
+    original_open = builtins.open
+    captured_bytes = workbook.read_bytes()
+    def volume_open(path, *args, **kwargs):
+        return original_open(workbook if path == volume_path else path, *args, **kwargs)
+    monkeypatch.setattr(builtins, 'open', volume_open)
     sql_module = types.ModuleType('pyspark.sql')
     sql_module.Row = lambda **values: values
     monkeypatch.setitem(sys.modules, 'pyspark.sql', sql_module)
@@ -67,10 +65,22 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         def format(self, name):
             assert name == 'delta'
             return self
-        def saveAsTable(self, name): assert name == 'bronze.linkedin.post_details'
+        def saveAsTable(self, name):
+            assert name == 'bronze.linkedin.post_details'
+            if case == 'write_failure': raise RuntimeError('synthetic uncertain commit')
     def create_frame(values, *args, **kwargs):
+        assert 'analytics_date date' in kwargs['schema']
+        assert 'source_size_bytes bigint' in kwargs['schema']
         records.extend(values)
         return Frame()
+    def move(a, b):
+        moves.append((a, b))
+        if case == 'move_raises': raise OSError('synthetic lost move reply')
+        return case != 'move_failed'
+    def fetch(url):
+        fetches.append(url)
+        if case == 'source_changed': workbook.write_bytes(b'changed after capture')
+        return '<html></html>'
     namespace = dict(
         LANDING_CATALOG='landing', LANDING_SCHEMA='linkedin', LANDING_POSTS_VOLUME='posts',
         PENDING_FOLDER='pending', PROCESSED_FOLDER='processed', ERRORS_FOLDER='errors',
@@ -78,9 +88,9 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         LINKEDIN_PROFILE_NAME='Test', match_post_filename=lambda *a: (True, '123', layout),
         dbutils=types.SimpleNamespace(fs=types.SimpleNamespace(
             ls=lambda path: [types.SimpleNamespace(path=volume_path, modificationTime=1759363200000)],
-            mv=lambda a, b: moves.append((a, b)))),
+            mv=move)),
         spark=types.SimpleNamespace(catalog=types.SimpleNamespace(tableExists=lambda name: False), createDataFrame=create_frame),
-        get_html_content=lambda url: fetches.append(url) or '<html></html>',
+        get_html_content=fetch,
         BeautifulSoup=lambda *a: types.SimpleNamespace(find=lambda tag: {'href': 'https://www.linkedin.com/posts/synthetic'}),
     )
     cells = [''.join(c['source']) for c in json.loads(NOTEBOOK.read_text(encoding='utf-8'))['cells'] if c['cell_type'] == 'code']
@@ -88,13 +98,33 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         if cell.startswith('# Embedded post metric serialization'):
             assert cell.endswith((NOTEBOOK.parent.parent/'utils/post_metrics.py').read_text(encoding='utf-8'))
             exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
+        if cell.startswith('# Embedded post snapshot contract'):
+            assert cell.endswith((NOTEBOOK.parent.parent/'utils/post_snapshot.py').read_text(encoding='utf-8'))
+            exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
     cell = next(c for c in cells if '# 2. execute the ingestion' in c and 'post_details_record' in c)
+    if case in ('write_failure', 'source_changed', 'move_failed', 'move_raises'):
+        with pytest.raises(RuntimeError, match='needs reconciliation'):
+            exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
+        if case == 'source_changed':
+            assert records == []
+        else:
+            assert records[0]['source_sha256'] == hashlib.sha256(captured_bytes).hexdigest()
+        assert moves == ([(volume_path, '/Volumes/landing/linkedin/posts/processed/' + filename)]
+                         if case.startswith('move_') else [])
+        assert workbook.exists()
+        if case == 'source_changed': assert workbook.read_bytes() == b'changed after capture'
+        return
     exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
     if case not in ('valid', 'no_demographics', 'blank_preamble'):
         assert records == [] and fetches == []
         assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/errors/' + filename)]
         return
     assert len(records) == 1
+    assert records[0]['source_sha256'] == hashlib.sha256(workbook.read_bytes()).hexdigest()
+    assert records[0]['source_profile'] == 'Test'
+    assert records[0]['snapshot_id'].startswith('post-v1:')
+    if layout == 'single':
+        assert records[0]['analytics_date'] is None, 'A processing day is not the source analytics date'
     performance = json.loads(records[0]['performance_metrics'])
     demographics = json.loads(records[0]['demographics_metrics'])
     assert performance['version'] == demographics['version'] == 1

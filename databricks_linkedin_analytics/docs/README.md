@@ -20,6 +20,7 @@ This is the consolidated documentation index. The goal is to be easy to navigate
 - `docs/TODO.md` — Actionable tasks and prioritized next steps for maintainers.
 
 ## Quick pointers
+- [Post source-snapshot migration](migrations/2026-12-03-post-source-snapshots.md) — byte identity, nullable dates, migration and interrupted-run limits.
 - [Post metrics JSON compatibility](migrations/2026-12-03-post-metrics-json.md) — new payload format, historical-row limits and validation before rollout.
 - **Code-first:** open notebooks and SQL files in `src/linkedin_analytics_jobs/` for concrete examples.
 - **Config:** `databricks_linkedin_analytics/resources/variables.yml` controls table and volume names.

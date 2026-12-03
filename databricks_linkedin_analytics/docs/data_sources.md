@@ -36,7 +36,7 @@ Configure `linkedin_profile_name` in bundle variable overrides to your LinkedIn 
 | **Current** | `SinglePostAnalytics_{Profile}_{post_id}.xlsx` | `Post analytics` (performance key/values + demographics table) |
 | **Legacy** | `PostAnalytics_{ProfileNoSpaces}_{post_id}.xlsx` | `PERFORMANCE`, `TOP DEMOGRAPHICS` |
 
-**Caveat (new post format):** LinkedIn no longer includes a `... Highlights {start} to {end}` analytics date range. For `SinglePostAnalytics` files, `analytics_date` in `bronze.linkedin.post_details` is set to the **ingestion run date** (UTC). This is processing time, not evidence of acquisition time. Re-ingesting the same file on a later day creates a new `(post_url, analytics_date)` row: a known replay-integrity gap, not a new source observation. File modification and upload timestamps are not reliable on Databricks volumes.
+**Post snapshot identity:** In the supported `SinglePostAnalytics` layout, `analytics_date` stays null because processing/upload times do not establish the missing source report-as-of date. The notebook captures one workbook buffer and uses a versioned profile-plus-byte-checksum key. Sequential replay retains the first committed row; changed bytes create another source payload. Existing tables require the [reviewed migration](migrations/2026-12-03-post-source-snapshots.md). This is not a distributed exactly-once or acquisition-time guarantee.
 
 ## Sample shapes and notes
 
@@ -46,7 +46,7 @@ cells become `null`; repeated metric labels and partially missing demographic
 rows remain present. Required post URL/date/time fields must each occur once.
 Unknown populated sections or extra columns refuse instead of being discarded.
 The [compatibility and validation note](migrations/2026-12-03-post-metrics-json.md)
-covers older Python-dictionary strings and the remaining replay limitation.
+covers older Python-dictionary strings. The [snapshot migration](migrations/2026-12-03-post-source-snapshots.md) covers sequential replay and its remaining concurrency/recovery limits.
 
 - Profile daily totals: expected numeric columns for impressions, engagements, followers
 - Per-post metrics: post id, timestamp, impressions, likes, comments, shares
