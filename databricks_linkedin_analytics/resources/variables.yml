@@ -1,5 +1,12 @@
 variables:
 
+  pipeline_control_table:
+    description: Dedicated Delta custody row in the bronze schema; operator initialization is required.
+    default: pipeline_control
+  ingestion_pause_status:
+    description: Keep PAUSED until coordinated-writer migration and native acceptance pass.
+    default: PAUSED
+
   linkedin_profile_name:
     description: The name of the LinkedIn profile
 
