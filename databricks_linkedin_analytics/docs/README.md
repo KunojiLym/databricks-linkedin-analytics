@@ -59,3 +59,5 @@ Thank you for keeping documentation focused and code-centric.
 - [Daily count writer migration and recovery](migrations/2026-12-04-daily-count-writer.md) — partial exports, typed targets, provenance limits and interrupted runs.
 
 - [Ranked-post projection migration and acceptance](migrations/2026-12-04-ranked-post-projections.md)
+
+- [DISCOVERY members-reached migration](migrations/2026-12-04-discovery-counts.md) — missing counts, strict input contracts and reviewed history repair.

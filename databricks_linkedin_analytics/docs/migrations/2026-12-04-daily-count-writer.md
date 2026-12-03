@@ -13,7 +13,8 @@ An all-unknown update to an existing date leaves its provenance unchanged.
 
 Totals require date, impressions, engagements and the existing ingestion_timestamp,
 source_file and source_file_timestamp columns. Followers require date,
-new_followers and those same provenance columns. Counts are nullable bigint;
+new_followers and those same provenance columns. Discovery uses members_reached
+and those provenance columns under its [reviewed input contract](2026-12-04-discovery-counts.md). Counts are nullable bigint;
 new tables use a DATE key. Existing DATE or midnight TIMESTAMP keys are accepted. Legacy TIMESTAMP keys
 require an explicit UTC Spark session and use UTC midnight as a calendar-key
 encoding; this is not evidence about the timezone of LinkedIn publication times.
@@ -57,10 +58,10 @@ If a prior output may already have committed (for example DISCOVERY before total
 the same validation failure retains the input for whole-file reconciliation.
 
 This is conservative failure handling, not an atomic transaction across tables
-and files. DISCOVERY and TOP POSTS still have independent writes and older
-contracts; TOP POSTS coverage/null handling, stale date-suffixed tables, the
-historical fixed capacity assumption, source capture and durable recovery remain
-open. Do not infer whole-file acceptance from the count-writer tests.
+and files. DISCOVERY now uses this writer; TOP POSTS has a separate
+[ranked-projection migration](2026-12-04-ranked-post-projections.md). Source capture,
+coverage, replay ordering, retention/capacity, native migration and durable whole-file
+recovery remain open. Do not infer whole-file acceptance from count-writer tests.
 
 ## Validation
 

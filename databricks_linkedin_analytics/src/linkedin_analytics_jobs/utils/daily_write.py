@@ -1,11 +1,11 @@
-"""Typed daily count updates for the reference bundle's totals and followers."""
+"""Typed daily count updates for the reference bundle's totals, followers and discovery."""
 from datetime import date, datetime, timezone
 from numbers import Integral, Real
 
 import pandas as pd
 
 
-DAILY_METRICS = {'totals': ('impressions', 'engagements'), 'followers': ('new_followers',)}
+DAILY_METRICS = {'totals': ('impressions', 'engagements'), 'followers': ('new_followers',), 'discovery': ('members_reached',)}
 DAILY_PROVENANCE = ('ingestion_timestamp', 'source_file', 'source_file_timestamp')
 
 
@@ -55,6 +55,8 @@ def daily_count_frame(spark, frame, kind, schema=None):
                 count = int(value)
                 if not -(2**63) <= count < 2**63:
                     raise ValueError('Daily count exceeds bigint range')
+                if kind == 'discovery' and count < 0:
+                    raise ValueError('Members reached must be nonnegative')
                 row.append(count)
             elif f.name == 'source_file':
                 if not isinstance(value, str) or not value.strip():
@@ -93,6 +95,8 @@ def write_daily_counts(spark, table, frame, kind, *, before_write=None):
         raise ValueError('Daily count target contains missing or non-daily keys')
     if existing.groupBy('date').count().where('count > 1').limit(1).count():
         raise ValueError('Daily count target contains duplicate dates')
+    if kind == 'discovery' and existing.where('members_reached < 0').limit(1).count():
+        raise ValueError('Discovery target contains negative counts; migration required')
     metrics = DAILY_METRICS[kind]
     updates = {c: 'coalesce(s.' + c + ', t.' + c + ')' for c in metrics}
     updates.update({c: 's.' + c for c in DAILY_PROVENANCE})

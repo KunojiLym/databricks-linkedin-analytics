@@ -15,6 +15,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-04]
 
 ### Fixed
+- Preserve partial DISCOVERY members-reached observations with explicit nullable bigint writes; reject ambiguous sheets and incompatible targets before dispatch. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-discovery-counts.md).
 - Seed post identities from both ranking blocks of the current workbook before confirming its archive move; remove retained-stage metadata scans and require the configured posts-table destination.
 - Use Python 3.10-compatible f-strings in the configured daily notebook; actual notebook integration tests now run on Python 3.11 CI.
 - Preserve known daily totals/follower counts on partial exports with explicit bigint schemas; refuse ambiguous targets and stop routing after possible writes. [Migration and recovery](databricks_linkedin_analytics/docs/migrations/2026-12-04-daily-count-writer.md).

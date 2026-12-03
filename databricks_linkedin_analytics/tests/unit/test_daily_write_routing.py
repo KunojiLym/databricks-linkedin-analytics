@@ -16,6 +16,9 @@ spec.loader.exec_module(parser)
 spec = importlib.util.spec_from_file_location('routing_ranked', ROOT/'utils/ranked_posts.py')
 ranked = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ranked)
+spec = importlib.util.spec_from_file_location('routing_discovery', ROOT/'utils/discovery.py')
+discovery = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(discovery)
 
 
 @pytest.mark.parametrize('name', ['bronze daily ingest.ipynb', 'bronze historical ingest.ipynb'])
@@ -27,7 +30,7 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
             writer, sheet_name='ENGAGEMENT', index=False)
         pd.DataFrame({'Date': [datetime(2025, 10, 1)], 'New followers': [None]}).to_excel(
             writer, sheet_name='FOLLOWERS', startrow=2, index=False)
-        pd.DataFrame({'Overall Performance': ['Members reached'], 'Value': [20]}).to_excel(
+        pd.DataFrame({'Overall Performance': ['Members reached'], 'Value': [1.5 if outcome == 'invalid_discovery' else 20]}).to_excel(
             writer, sheet_name='DISCOVERY', index=False)
         pd.DataFrame(columns=['Post URL', 'Post publish date', 'Engagements', 'Separator',
                               'Post URL.1', 'Post publish date.1', 'Impressions']).to_excel(
@@ -49,11 +52,14 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
         def format(self, value): return self
         def saveAsTable(self, table): writes.append(table)
     def counts(spark, table, data, kind, *, before_write):
-        if outcome == 'validation_failure': raise ValueError('invalid count before dispatch')
+        if outcome == 'validation_failure' and kind != 'discovery': raise ValueError('invalid count before dispatch')
         before_write()
         writes.append(table)
         assert data.shape[0] == 1
-        assert pd.isna(data['engagements' if kind == 'totals' else 'new_followers'].iloc[0])
+        if kind == 'discovery':
+            assert data['members_reached'].iloc[0] == 20
+        else:
+            assert pd.isna(data['engagements' if kind == 'totals' else 'new_followers'].iloc[0])
         if outcome == 'write_failure' and kind == 'followers': raise OSError('lost commit reply')
     def stage(spark, table, frame, metric, day, *, provenance, before_write):
         before_write()
@@ -71,6 +77,7 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
     ns = dict(pd=pd, spark=SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda t:False),
               createDataFrame=lambda data:Frame()), write_daily_counts=counts,
               parse_daily_metrics=parser.parse_daily_metrics, parse_ranked_posts=ranked.parse_ranked_posts,
+              parse_discovery=discovery.parse_discovery,
               write_ranked_stage=stage, ranked_post_frame=lambda *a, **kw:Frame(),
               seed_pipeline_posts=seed, commit_attempted=False,
               pending_path=str(workbook), processed_path='processed/source.xlsx', errors_path='errors/source.xlsx',
@@ -88,8 +95,8 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
         assert moves == ([] if outcome in ('write_failure','validation_failure','metadata_failure') else [(str(workbook),'processed/source.xlsx')])
     else:
         exec(code,ns)
-        assert moves == [(str(workbook),('errors' if outcome in ('parse_failure','validation_failure') else 'processed')+'/source.xlsx')]
-        if outcome in ('parse_failure','validation_failure'): assert not writes
+        assert moves == [(str(workbook),('errors' if outcome in ('parse_failure','validation_failure','invalid_discovery') else 'processed')+'/source.xlsx')]
+        if outcome in ('parse_failure','validation_failure','invalid_discovery'): assert not writes
     if 'daily' in name:
         assert ns['dates_processed'] == (['2025-10-01'] if outcome == 'success' else [])
     assert workbook.exists()
@@ -122,3 +129,8 @@ def test_daily_metadata_destination_is_required_before_any_io(missing):
     else:
         exec(code, ns)
         assert ns['bronze_posts_table'] == 'custom_catalog.custom_schema.custom_posts'
+
+
+def test_invalid_discovery_refuses_before_any_write(tmp_path, monkeypatch):
+    test_actual_notebook_routing_preserves_uncertain_input(
+        tmp_path, monkeypatch, 'bronze daily ingest.ipynb', 'invalid_discovery')

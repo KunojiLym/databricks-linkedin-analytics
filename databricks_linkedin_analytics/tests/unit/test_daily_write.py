@@ -53,3 +53,16 @@ def test_invalid_schema_dates_and_provenance_refuse(problem):
     elif problem == 'naive-provenance': data['ingestion_timestamp'] = datetime(2026, 12, 4)
     elif problem == 'missing-file': data['source_file'] = ''
     with pytest.raises(ValueError): convert(data)
+
+
+@pytest.mark.parametrize('value', [None, 0, 12, 2**53+1, -1])
+def test_discovery_writer_requires_nonnegative_nullable_bigint(value):
+    data = frame(value).drop(columns='engagements').rename(columns={'impressions':'members_reached'})
+    spark = SimpleNamespace(createDataFrame=lambda rows, schema:(rows,schema))
+    if value == -1:
+        with pytest.raises(ValueError, match='nonnegative'):
+            module.daily_count_frame(spark,data,'discovery')
+    else:
+        rows,schema = module.daily_count_frame(spark,data,'discovery')
+        assert rows[0][1] == value
+        assert schema['members_reached'].dataType.simpleString() == 'bigint'
