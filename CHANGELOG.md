@@ -2,6 +2,8 @@
 
 ## 2026-12-04 — Ranked-post projections
 
+- Refuse replacement in the daily upload app, reject unsafe paths and stop on uncertain acknowledgements; distinguish landing from processing. See [upload acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-upload-custody.md). Align the contribution roadmap and optional Genie guidance with implemented data grains and remaining native gates.
+
 - Profile retained workbook records and post metadata as full-table snapshots; align incident guidance with coordinated recovery. Review the [monitor migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-observability-profiles.md) before applying.
 
 - Bind dashboard datasets to the deployed gold namespace, require explicit production runner identity, and stabilize deployment state; see the [target migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-bundle-target-context.md).

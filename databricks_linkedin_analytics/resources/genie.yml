@@ -1,43 +1,15 @@
-# Kept as reference for manual creation of Genie space
-
-# Create a new Genie Space in Databricks AI Studio
-# 1. Go to AI Studio -> Create -> Genie Space
-# 2. Name: LinkedIn Analytics AI
-# 3. Description: Ask questions about your LinkedIn performance, post metrics, and audience growth. Data is updated daily from LinkedIn exports.
-# 4. Tables: Add the following tables:
-#    - gold.linkedin.fct_daily_post_statistics
-#    - gold.linkedin.fct_daily_profile_statistics
-#    - gold.linkedin.dim_date
-# 5. Instructions: Use the description_for_model from the YAML below
-
-# resources:
-#   genie_spaces:
-#     linkedin_analytics_genie:
-#       name: LinkedIn Analytics AI
-#       description: >
-#         Ask questions about your LinkedIn performance, post metrics, and audience growth.
-#         Data is updated daily from LinkedIn exports.
-      
-#       # Tables to include in the Genie Space
-#       table_allow_list:
-#         - ${var.gold_catalog}.${var.common_schema}.${var.gold_fact_daily_post_statistics_table}
-#         - ${var.gold_catalog}.${var.common_schema}.${var.gold_fact_daily_profile_statistics_table}
-#         - ${var.gold_catalog}.${var.common_schema}.${var.gold_dimension_date_table}
-      
-#       # Instructions for the Genie agent
-#       description_for_model: >
-#         You are an analytics assistant for LinkedIn data.
-        
-#         Key Metrics:
-#         - 'Impressions': The number of times a post was shown.
-#         - 'Engagements': Total interactions (likes, comments, shares, clicks).
-#         - 'New Followers': detailed in the daily profile stats.
-        
-#         Tables:
-#         - `fct_daily_post_statistics`: Aggregated metrics per day. Use this for high-level trends over time.
-#         - `fct_daily_profile_statistics`: Detailed metrics per post per day. Use this when asked about specific posts, content types, or "top performing" posts.
-#         - `dim_date`: Use for calendar-based analysis (weekends vs weekdays).
-        
-#         Notes:
-#         - When asked for "recent" performance, assume the last 30 days unless specified.
-#         - "Engagement Rate" is typically Engagements / Impressions.
+# Optional manual Genie experiment; this file creates no bundle resources.
+# Complete native data-contract/dashboard acceptance before exposing this interface.
+# Resolve the configured gold catalog, schema and table names for the chosen target.
+#
+# Model guidance for a future curated space:
+# - fct_daily_profile_statistics: date-level profile totals, including follower-only dates.
+# - fct_daily_post_statistics: per-post observations reported for a date; rankings may be partial.
+# - dim_date: observed calendar dates, not a guarantee of a complete calendar.
+# - Missing counts stay unknown. Never sum ranked posts as complete profile totals.
+# - Report dates, publication dates and acquisition/processing freshness are distinct.
+# - No automatic daily delivery is guaranteed; exports are acquired externally.
+# - Weekday associations do not establish causal effects or optimal posting times.
+#
+# Evaluate generated SQL, source coverage, access controls and answer citations
+# against the documented dashboard queries before describing this as a supported product.
