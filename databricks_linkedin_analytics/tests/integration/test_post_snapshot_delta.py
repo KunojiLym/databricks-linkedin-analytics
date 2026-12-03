@@ -18,10 +18,12 @@ spec.loader.exec_module(module)
 @pytest.fixture(scope='module')
 def spark(tmp_path_factory):
     root = tmp_path_factory.mktemp('post-snapshot-delta')
+    # The full suite retains Delta snapshots across many synthetic tables.
+    # 512 MiB exhausted the JVM heap in CI; use Spark's standard 1 GiB budget.
     builder = (SparkSession.builder.master('local[1]').appName('post-snapshot-acceptance')
                .config('spark.ui.enabled', 'false').config('spark.sql.shuffle.partitions', '1')
                .config('spark.databricks.delta.snapshotPartitions', '1')
-               .config('spark.driver.memory', '512m').config('spark.sql.session.timeZone', 'UTC')
+               .config('spark.driver.memory', '1g').config('spark.sql.session.timeZone', 'UTC')
                .config('spark.sql.warehouse.dir', str(root / 'warehouse'))
                .config('spark.sql.extensions', 'io.delta.sql.DeltaSparkSessionExtension')
                .config('spark.sql.catalog.spark_catalog', 'org.apache.spark.sql.delta.catalog.DeltaCatalog'))
