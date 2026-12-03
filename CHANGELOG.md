@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-04 — Ranked-post projections
+
+Preserve partial TOP POSTS rows with typed nullable fields, replace empty rankings
+and remove stale silver rows only within the selected report date. Retain source
+stages for recovery; refuse incompatible schemas and ambiguous keys. Gold retains
+engagement-only rows and unknown counts without residual estimates or zero filling.
+Native migration and coordinated acquisition/recovery remain required.
+
 All notable changes to this repository will be documented in this file.
 
 Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when changes are merged; use `Unreleased` only if you later adopt a formal release workflow.

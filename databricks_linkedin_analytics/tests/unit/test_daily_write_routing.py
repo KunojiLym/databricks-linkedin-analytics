@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs'
 spec = importlib.util.spec_from_file_location('routing_daily_parser', ROOT/'utils/daily_metrics.py')
 parser = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(parser)
+spec = importlib.util.spec_from_file_location('routing_ranked', ROOT/'utils/ranked_posts.py')
+ranked = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ranked)
 
 
 @pytest.mark.parametrize('name', ['bronze daily ingest.ipynb', 'bronze historical ingest.ipynb'])
@@ -50,6 +53,9 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
         assert data.shape[0] == 1
         assert pd.isna(data['engagements' if kind == 'totals' else 'new_followers'].iloc[0])
         if outcome == 'write_failure' and kind == 'followers': raise OSError('lost commit reply')
+    def stage(spark, table, frame, metric, day, *, provenance, before_write):
+        before_write()
+        writes.append(table)
     def move(src, dst):
         moves.append((src, dst))
         if outcome == 'move_raises': raise OSError('lost move reply')
@@ -59,7 +65,8 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
         monkeypatch.setattr(pd, 'read_excel', invalid)
     ns = dict(pd=pd, spark=SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda t:False),
               createDataFrame=lambda data:Frame()), write_daily_counts=counts,
-              parse_daily_metrics=parser.parse_daily_metrics, commit_attempted=False,
+              parse_daily_metrics=parser.parse_daily_metrics, parse_ranked_posts=ranked.parse_ranked_posts,
+              write_ranked_stage=stage, commit_attempted=False,
               pending_path=str(workbook), processed_path='processed/source.xlsx', errors_path='errors/source.xlsx',
               filename='source.xlsx', ingestion_timestamp=datetime.now(timezone.utc), file_timestamp=datetime.now(timezone.utc),
               analytics_date=datetime(2025,10,1).date(), analytics_date_str='2025-10-01', dates_processed=[],

@@ -34,3 +34,11 @@ Maps to the following post in [Build Your Own LinkedIn Analytics](https://www.yz
 
 ## Reference
 - See `resources/schemas.yml` for canonical schema naming and `resources/variables.yml` for table names.
+
+## Ranked-post replacement
+
+Configured engagement/impression consolidation publishes a pinned staging version
+as one report-date slice. NULLs and source URLs are preserved, stale observations
+for that date are removed, and staging remains for reconciliation. No residual
+estimate, zero grid or alias-based winner is created. The old combined consolidation
+notebook is retired and refuses execution. See the [migration gate](migrations/2026-12-04-ranked-post-projections.md).

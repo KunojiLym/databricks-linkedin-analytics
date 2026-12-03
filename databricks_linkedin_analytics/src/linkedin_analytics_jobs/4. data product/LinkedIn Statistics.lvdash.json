@@ -173,7 +173,7 @@
         "    engagements,\r\n",
         "    change_in_impressions,\r\n",
         "    change_in_engagements\r\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POFILE_STATS_TABLE)"
+        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_PROFILE_STATS_TABLE)"
       ],
       "parameters": [
         {
@@ -207,8 +207,8 @@
           }
         },
         {
-          "displayName": "FCT_DAILY_POFILE_STATS_TABLE",
-          "keyword": "FCT_DAILY_POFILE_STATS_TABLE",
+          "displayName": "FCT_DAILY_PROFILE_STATS_TABLE",
+          "keyword": "FCT_DAILY_PROFILE_STATS_TABLE",
           "dataType": "STRING",
           "defaultSelection": {
             "values": {
@@ -227,60 +227,60 @@
       "name": "2df03904",
       "displayName": "enriched_daily_posts",
       "queryLines": [
-        "WITH avg_stats_by_weekday AS (\r\n",
-        "    SELECT \r\n",
-        "        AVG(impressions) AS avg_impressions_by_weekday, \r\n",
-        "        AVG(engagements) AS avg_engagements_by_weekday, \r\n",
-        "        SUM(engagements) / SUM(impressions) AS avg_engagement_rate_by_weekday,\r\n",
-        "        weekday\r\n",
-        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\r\n",
-        "    LEFT JOIN gold.linkedin.dim_date dim_date\r\n",
-        "    ON daily_stats.analytics_date = dim_date.date\r\n",
-        "    WHERE post_id = 'total'\r\n",
-        "    GROUP BY weekday\r\n",
-        "),\r\n",
-        "total_stats AS (\r\n",
-        "    SELECT \r\n",
-        "        post_id,\r\n",
-        "        SUM(impressions) AS total_impressions, \r\n",
-        "        SUM(engagements) AS total_engagements,\r\n",
-        "        SUM(engagements) / SUM(impressions) AS engagement_rate\r\n",
-        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\r\n",
-        "    GROUP BY post_id\r\n",
-        ")\r\n",
-        " SELECT \r\n",
-        "    daily_stats.post_id, \r\n",
-        "    post_publish_date, \r\n",
-        "    post_publish_timestamp, \r\n",
-        "    impressions, \r\n",
-        "    engagements, \r\n",
-        "    avg_impressions_by_weekday,\r\n",
-        "    avg_engagements_by_weekday,\r\n",
-        "    total_impressions, \r\n",
-        "    total_engagements,\r\n",
-        "    avg_engagement_rate_by_weekday,\r\n",
-        "    engagement_rate,\r\n",
-        "    CAST(analytics_date AS DATE) AS analytics_date, \r\n",
-        "    day as analytics_day,\r\n",
-        "    month as analytics_month,\r\n",
-        "    year as analytics_year, \r\n",
-        "    week as analytics_week,\r\n",
-        "    CONCAT(\r\n",
-        "      dim_date.weekday, ' ', dim_date.weekday_str\r\n",
-        "    ) AS analytics_weekday,\r\n",
-        "    is_weekend as analytics_is_weekend, \r\n",
-        "    days_since_post, \r\n",
-        "    COALESCE(change_in_impressions, 0) AS change_in_impressions,\r\n",
-        "    COALESCE(change_in_engagements, 0) AS change_in_engagements, \r\n",
-        "    title, \r\n",
-        "    content\r\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\r\n",
-        "LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\r\n",
-        "ON daily_stats.analytics_date = dim_date.date\r\n",
-        "LEFT JOIN avg_stats_by_weekday\r\n",
-        "ON dim_date.weekday = avg_stats_by_weekday.weekday\r\n",
-        "LEFT JOIN total_stats\r\n",
-        "ON daily_stats.post_id = total_stats.post_id\r\n"
+        "WITH avg_stats_by_weekday AS (\n",
+        "    SELECT \n",
+        "        AVG(impressions) AS avg_impressions_by_weekday, \n",
+        "        AVG(engagements) AS avg_engagements_by_weekday, \n",
+        "        CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END AS avg_engagement_rate_by_weekday,\n",
+        "        weekday\n",
+        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
+        "    LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\n",
+        "    ON daily_stats.analytics_date = dim_date.date\n",
+        "    WHERE post_id = 'total'\n",
+        "    GROUP BY weekday\n",
+        "),\n",
+        "total_stats AS (\n",
+        "    SELECT \n",
+        "        post_id,\n",
+        "        SUM(impressions) AS total_impressions, \n",
+        "        SUM(engagements) AS total_engagements,\n",
+        "        CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END AS engagement_rate\n",
+        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
+        "    GROUP BY post_id\n",
+        ")\n",
+        " SELECT \n",
+        "    daily_stats.post_id, \n",
+        "    post_publish_date, \n",
+        "    post_publish_timestamp, \n",
+        "    impressions, \n",
+        "    engagements, \n",
+        "    avg_impressions_by_weekday,\n",
+        "    avg_engagements_by_weekday,\n",
+        "    total_impressions, \n",
+        "    total_engagements,\n",
+        "    avg_engagement_rate_by_weekday,\n",
+        "    engagement_rate,\n",
+        "    CAST(analytics_date AS DATE) AS analytics_date, \n",
+        "    day as analytics_day,\n",
+        "    month as analytics_month,\n",
+        "    year as analytics_year, \n",
+        "    week as analytics_week,\n",
+        "    CONCAT(\n",
+        "      dim_date.weekday, ' ', dim_date.weekday_str\n",
+        "    ) AS analytics_weekday,\n",
+        "    is_weekend as analytics_is_weekend, \n",
+        "    days_since_post, \n",
+        "    change_in_impressions AS change_in_impressions,\n",
+        "    change_in_engagements AS change_in_engagements, \n",
+        "    title, \n",
+        "    content\n",
+        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
+        "LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\n",
+        "ON daily_stats.analytics_date = dim_date.date\n",
+        "LEFT JOIN avg_stats_by_weekday\n",
+        "ON dim_date.weekday = avg_stats_by_weekday.weekday\n",
+        "LEFT JOIN total_stats\n",
+        "ON daily_stats.post_id = total_stats.post_id\n"
       ],
       "parameters": [
         {
@@ -347,18 +347,18 @@
       "columns": [
         {
           "displayName": "Aggregated Total Impressions",
-          "description": "",
+          "description": "Sum of observed ranking values only; missing dates/counts and incomplete ranking coverage are not zero.",
           "expression": "SUM(impressions)"
         },
         {
           "displayName": "Aggregated Total Engagements",
-          "description": "",
+          "description": "Sum of observed ranking values only; missing dates/counts and incomplete ranking coverage are not zero.",
           "expression": "SUM(engagements)"
         },
         {
           "displayName": "Aggregated Engagement Rate",
           "description": "",
-          "expression": "SUM(engagements) / SUM(impressions)"
+          "expression": "CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END"
         },
         {
           "displayName": "Max Impressions Over Aggregate",
@@ -373,7 +373,7 @@
         {
           "displayName": "Aggregate Count of Posts with Impressions",
           "description": "",
-          "expression": "COUNT(DISTINCT post_id)"
+          "expression": "COUNT(DISTINCT CASE WHEN impressions IS NOT NULL THEN post_id END)"
         },
         {
           "displayName": "Aggregate Count of Posts Published",
@@ -388,7 +388,7 @@
         {
           "displayName": "Ranked Days After Post by Engagement Rate",
           "description": "",
-          "expression": "rank() OVER (\r\n    PARTITION BY post_id\r\n    ORDER BY (sum(impressions) / sum(engagements)) DESC\r\n)"
+          "expression": "rank() OVER (PARTITION BY post_id ORDER BY (CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END) DESC NULLS LAST)"
         }
       ]
     }
