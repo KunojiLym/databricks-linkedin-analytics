@@ -58,3 +58,10 @@ This repository assumes Excel files are already in the landing volume. The actua
 ## Reference
 - Ingest notebooks: `src/linkedin_analytics_jobs/1. bronze ingestion/`
 - Job triggers: `resources/jobs.yml`
+
+## Existing pipeline post metadata
+
+Post links, titles and text come from existing posts and patch tables. The job
+seeds new identities with missing enrichment fields, preserves existing records
+and refuses conflicting metadata before silver writes. It does not fetch public
+pages. See [behavior, compatibility and native acceptance](migrations/2026-12-04-pipeline-post-metadata.md).

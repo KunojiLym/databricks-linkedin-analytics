@@ -4,6 +4,11 @@ All notable changes to this repository will be documented in this file.
 
 Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when changes are merged; use `Unreleased` only if you later adopt a formal release workflow.
 
+## [2026-12-04]
+
+### Fixed
+- Reuse existing pipeline post/patch metadata without public-page fetches; preserve missing values, retain patch-only posts, avoid replay appends and refuse conflicting metadata. [Compatibility and acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-pipeline-post-metadata.md).
+
 ## [2026-12-03]
 
 ### Fixed

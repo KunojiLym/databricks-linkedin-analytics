@@ -82,8 +82,7 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         return case != 'move_failed'
     def fetch(url):
         fetches.append(url)
-        if case == 'source_changed': workbook.write_bytes(b'changed after capture')
-        return '<html></html>'
+        raise AssertionError('Workbook ingestion must use pipeline metadata, never fetch a URL')
     namespace = dict(
         LANDING_CATALOG='landing', LANDING_SCHEMA='linkedin', LANDING_POSTS_VOLUME='posts',
         PENDING_FOLDER='pending', PROCESSED_FOLDER='processed', ERRORS_FOLDER='errors',
@@ -104,6 +103,12 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         if cell.startswith('# Embedded post snapshot contract'):
             assert cell.endswith((NOTEBOOK.parent.parent/'utils/post_snapshot.py').read_text(encoding='utf-8'))
             exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
+    if case == 'source_changed':
+        serialize = namespace['post_metrics_json']
+        def changed_source(frame):
+            workbook.write_bytes(b'changed after capture')
+            return serialize(frame)
+        namespace['post_metrics_json'] = changed_source
     cell = next(c for c in cells if '# 2. execute the ingestion' in c and 'post_details_record' in c)
     if case in ('write_failure', 'source_changed', 'move_failed', 'move_raises'):
         with pytest.raises(RuntimeError, match='needs reconciliation'):
@@ -124,6 +129,7 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         return
     # One batch preflight and one write-path existence check; no repeated scan.
     assert table_checks == ['bronze.linkedin.post_details'] * 2
+    assert fetches == [] and records[0]['link'] is None
     assert len(records) == 1
     assert records[0]['source_sha256'] == hashlib.sha256(workbook.read_bytes()).hexdigest()
     assert records[0]['source_profile'] == 'Test'

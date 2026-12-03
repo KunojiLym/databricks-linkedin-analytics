@@ -53,3 +53,5 @@ This is the consolidated documentation index. The goal is to be easy to navigate
 - To report issues or request features, open a GitHub issue referencing the area (ingestion, transformation, modeling, orchestration).
 
 Thank you for keeping documentation focused and code-centric.
+
+- [Pipeline post metadata reuse and acceptance](migrations/2026-12-04-pipeline-post-metadata.md)
