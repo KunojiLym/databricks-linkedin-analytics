@@ -287,3 +287,26 @@ def test_empty_stage_cannot_be_reassigned_to_another_report_date(spark,tables):
         ranked.write_ranked_stage(spark,source,frame('impressions',[]),'impressions',OTHER)
     assert spark.table(target).collect()==before
     assert spark.table(source).schema['analytics_date'].metadata['ranked_report_date']==DAY.isoformat()
+
+
+@pytest.mark.parametrize('metric', ['impressions', 'engagements'])
+@pytest.mark.parametrize('empty_first', [False, True])
+def test_silver_does_not_inherit_stage_date_binding(spark, tables, metric, empty_first):
+    first, target = tables
+    second = first + '_second'
+    populated = frame(metric, [('https://example.test/a', None, 2)])
+    try:
+        ranked.write_ranked_stage(spark, first, frame(metric, []) if empty_first else populated, metric, DAY)
+        ranked.write_ranked_stage(spark, second, populated, metric, OTHER)
+        ranked.replace_ranked_day(spark, first, target, metric, DAY)
+        assert spark.table(target).schema['analytics_date'].metadata == {'ranked_projection': 'multi-date-v1'}
+        ranked.replace_ranked_day(spark, second, target, metric, OTHER)
+        assert spark.table(target).schema['analytics_date'].metadata == {'ranked_projection': 'multi-date-v1'}
+        for name, day in [(first, DAY), (second, OTHER)]:
+            assert spark.table(name).schema['analytics_date'].metadata['ranked_report_date'] == day.isoformat()
+        results = ranked.replace_ranked_days(spark, [(first, DAY), (second, OTHER)], target, metric)
+        assert all(result['skipped'] for result in results.values())
+        assert spark.table(target).schema['analytics_date'].metadata == {'ranked_projection': 'multi-date-v1'}
+        assert {row.analytics_date for row in spark.table(target).collect()} == ({OTHER} if empty_first else {DAY, OTHER})
+    finally:
+        spark.sql('DROP TABLE IF EXISTS ' + second)

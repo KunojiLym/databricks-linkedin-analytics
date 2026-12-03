@@ -274,7 +274,9 @@ def replace_ranked_days(spark, stages, target_table, metric):
         _ranked_schema_check(source.schema, ranked_schema(metric, provenance=has_provenance))
         if source.schema["analytics_date"].metadata.get("ranked_report_date") != day.isoformat():
             raise ValueError("Staging report date differs or lacks an explicit binding")
-        source = source.select(*[F.col(c).alias(c, metadata={}) for c in ranked_schema(metric).fieldNames()])
+        # Empty metadata is inherited on Spark 3.5 (SPARK-51426); replace it explicitly.
+        source = source.select(*ranked_schema(metric).fieldNames()).withMetadata(
+            "analytics_date", {"ranked_projection": "multi-date-v1"})
         validate_ranked_projection(source, metric)
         if source.where(F.col("analytics_date") != F.lit(day)).limit(1).count():
             raise ValueError("Staging report date differs from selected date")

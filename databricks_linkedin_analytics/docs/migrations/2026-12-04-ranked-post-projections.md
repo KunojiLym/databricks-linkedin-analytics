@@ -105,4 +105,9 @@ still needs a bounded per-run source manifest before scale acceptance.
 Empty stages retain an explicit report-date binding in analytics_date column
 metadata. Missing or mismatched bindings refuse; migration must restore them from
 reviewed source evidence. The v2 receipt contract does not trust older receipts.
-Silver strips that stage-only binding because it contains multiple report dates.
+Silver replaces that stage-only binding with `ranked_projection: multi-date-v1`
+because it contains multiple report dates. Empty metadata is inherited on Spark
+3.5 ([SPARK-51426](https://issues.apache.org/jira/browse/SPARK-51426)); the explicit
+nonempty marker avoids that behavior. Recreate any pre-existing candidate silver
+table that retained `ranked_report_date` during the reviewed migration; ordinary
+MERGE does not rewrite existing table metadata.
