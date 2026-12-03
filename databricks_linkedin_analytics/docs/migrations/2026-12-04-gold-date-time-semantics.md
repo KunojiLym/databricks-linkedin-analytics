@@ -53,8 +53,9 @@ and must not regain an accuracy claim merely because code was rolled back.
 
 Five new actual-SQL regressions reproduce the original failures and pass with the
 fix, including two session timezones; existing gold/dashboard cases also pass.
-The post fact still contains profile-total compatibility rows: filter that grain
-explicitly and never add it to per-post rows. It is not a complete post census.
+The subsequent [dashboard grain migration](2026-12-04-dashboard-grain.md) removes
+the former profile-total compatibility rows and updates their consumers. The
+post fact remains an incomplete set of ranking observations, not a post census.
 A continuous calendar, provenance/alias reconciliation, duplicate-source admission,
 complete recovery and native deployment acceptance remain separate work.
 

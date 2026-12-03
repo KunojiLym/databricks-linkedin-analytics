@@ -34,29 +34,4 @@ SELECT
   p.title,
   p.content
 FROM ranked i
-LEFT JOIN ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_POSTS_TABLE} p ON i.post_url = p.post_url
-
-UNION ALL
-
--- 3: select total stats
-SELECT
-  "total" AS post_id,
-  NULL AS post_publish_date,
-  NULL AS post_publish_timestamp,
-  t.impressions,
-  t.engagements,
-  t.date AS analytics_date,
-  NULL AS days_since_post,
-  coalesce(
-    t.impressions - prev_t.impressions
-  ) AS change_in_impressions,
-  coalesce(
-    t.engagements - prev_t.engagements
-  ) AS change_in_engagements,
-  NULL AS title,
-  NULL AS content
-FROM
-  ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_TOTALS_TABLE} t
-  LEFT JOIN ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_TOTALS_TABLE} prev_t
-    ON prev_t.date = DATE_SUB(t.date, 1)
-;
+LEFT JOIN ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_POSTS_TABLE} p ON i.post_url = p.post_url;

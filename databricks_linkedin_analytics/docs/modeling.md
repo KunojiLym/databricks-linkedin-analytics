@@ -6,12 +6,13 @@ source completeness, post equivalence or timestamp provenance.
 
 ## Contracts
 
-- [Post statistics](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_fct_daily_post_stats_table.sql): source URL and report-date observations from either ranking; unknown counts stay null. Adjacent-calendar-day differences are changes in observed counts, not growth rates. Profile-total compatibility rows have post_id = total and must be handled separately.
+- [Post statistics](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_fct_daily_post_stats_table.sql): source URL and report-date observations from either ranking; unknown counts stay null. Adjacent-calendar-day differences are changes in observed counts, not growth rates. Profile totals live only in the profile fact; synthetic total/others rows are absent.
 - [Profile statistics](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_fct_daily_profile_stats_table.sql): the union of totals and follower dates, preserving partial metrics and follower-only days.
 - [Date dimension](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_dim_date_table.sql): distinct non-null observed dates from every configured silver source. This is not a complete calendar; year is calendar year and week follows ISO-style week numbering, so do not treat the pair as an ISO week-year key.
 - [Timestamp dimension](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_dim_timestamp_table.sql): a legacy key with unverified source timezone. UTC/SGT derived fields stay null until provenance and parsing are reviewed.
 
-See the [date/time migration](migrations/2026-12-04-gold-date-time-semantics.md)
+See the [dashboard grain migration](migrations/2026-12-04-dashboard-grain.md),
+[date/time migration](migrations/2026-12-04-gold-date-time-semantics.md)
 and [ranked-post migration](migrations/2026-12-04-ranked-post-projections.md)
 before replacing existing definitions. CREATE IF NOT EXISTS is not an upgrade.
 

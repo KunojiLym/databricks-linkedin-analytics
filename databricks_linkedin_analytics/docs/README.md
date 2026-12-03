@@ -20,6 +20,7 @@ This is the consolidated documentation index. The goal is to be easy to navigate
 - `docs/TODO.md` — Actionable tasks and prioritized next steps for maintainers.
 
 ## Quick pointers
+- [Dashboard grain migration](migrations/2026-12-04-dashboard-grain.md) — separate profile totals, filtered post aggregates and pipeline metadata.
 - [Gold date/time migration](migrations/2026-12-04-gold-date-time-semantics.md) — partial profile dates, observed date coverage and unverified timezone handling.
 - [Post source-snapshot migration](migrations/2026-12-03-post-source-snapshots.md) — byte identity, nullable dates, migration and interrupted-run limits.
 - [Post metrics JSON compatibility](migrations/2026-12-03-post-metrics-json.md) — new payload format, historical-row limits and validation before rollout.

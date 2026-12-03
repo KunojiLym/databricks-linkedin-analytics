@@ -166,14 +166,17 @@
       "name": "79027dcc",
       "displayName": "fct_daily_profile_statistics",
       "queryLines": [
-        "SELECT \r\n",
-        "    CAST(analytics_date AS DATE) AS analytics_date,\r\n",
-        "    new_followers,\r\n",
-        "    impressions,\r\n",
-        "    engagements,\r\n",
-        "    change_in_impressions,\r\n",
-        "    change_in_engagements\r\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_PROFILE_STATS_TABLE)"
+        "SELECT\n",
+        "    CAST(p.analytics_date AS DATE) AS analytics_date,\n",
+        "    p.new_followers,\n",
+        "    p.impressions,\n",
+        "    p.engagements,\n",
+        "    p.change_in_impressions,\n",
+        "    p.change_in_engagements,\n",
+        "    CONCAT(WEEKDAY(p.analytics_date), ' ', DATE_FORMAT(p.analytics_date, 'E')) AS analytics_weekday,\n",
+        "    AVG(p.impressions) OVER (PARTITION BY WEEKDAY(p.analytics_date)) AS avg_impressions_by_weekday,\n",
+        "    AVG(p.engagements) OVER (PARTITION BY WEEKDAY(p.analytics_date)) AS avg_engagements_by_weekday\n",
+        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_PROFILE_STATS_TABLE) p\n"
       ],
       "parameters": [
         {
@@ -227,60 +230,28 @@
       "name": "2df03904",
       "displayName": "enriched_daily_posts",
       "queryLines": [
-        "WITH avg_stats_by_weekday AS (\n",
-        "    SELECT \n",
-        "        AVG(impressions) AS avg_impressions_by_weekday, \n",
-        "        AVG(engagements) AS avg_engagements_by_weekday, \n",
-        "        CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END AS avg_engagement_rate_by_weekday,\n",
-        "        weekday\n",
-        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
-        "    LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\n",
-        "    ON daily_stats.analytics_date = dim_date.date\n",
-        "    WHERE post_id = 'total'\n",
-        "    GROUP BY weekday\n",
-        "),\n",
-        "total_stats AS (\n",
-        "    SELECT \n",
-        "        post_id,\n",
-        "        SUM(impressions) AS total_impressions, \n",
-        "        SUM(engagements) AS total_engagements,\n",
-        "        CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END AS engagement_rate\n",
-        "    FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
-        "    GROUP BY post_id\n",
-        ")\n",
-        " SELECT \n",
-        "    daily_stats.post_id, \n",
-        "    post_publish_date, \n",
-        "    post_publish_timestamp, \n",
-        "    impressions, \n",
-        "    engagements, \n",
-        "    avg_impressions_by_weekday,\n",
-        "    avg_engagements_by_weekday,\n",
-        "    total_impressions, \n",
-        "    total_engagements,\n",
-        "    avg_engagement_rate_by_weekday,\n",
-        "    engagement_rate,\n",
-        "    CAST(analytics_date AS DATE) AS analytics_date, \n",
-        "    day as analytics_day,\n",
-        "    month as analytics_month,\n",
-        "    year as analytics_year, \n",
-        "    week as analytics_week,\n",
-        "    CONCAT(\n",
-        "      dim_date.weekday, ' ', dim_date.weekday_str\n",
-        "    ) AS analytics_weekday,\n",
-        "    is_weekend as analytics_is_weekend, \n",
-        "    days_since_post, \n",
-        "    change_in_impressions AS change_in_impressions,\n",
-        "    change_in_engagements AS change_in_engagements, \n",
-        "    title, \n",
+        "SELECT\n",
+        "    daily_stats.post_id,\n",
+        "    post_publish_date,\n",
+        "    post_publish_timestamp,\n",
+        "    impressions,\n",
+        "    engagements,\n",
+        "    CASE WHEN impressions > 0 THEN engagements / impressions END AS daily_engagement_rate,\n",
+        "    CAST(analytics_date AS DATE) AS analytics_date,\n",
+        "    day AS analytics_day,\n",
+        "    month AS analytics_month,\n",
+        "    year AS analytics_year,\n",
+        "    week AS analytics_week,\n",
+        "    CONCAT(dim_date.weekday, ' ', dim_date.weekday_str) AS analytics_weekday,\n",
+        "    is_weekend AS analytics_is_weekend,\n",
+        "    days_since_post,\n",
+        "    change_in_impressions,\n",
+        "    change_in_engagements,\n",
+        "    title,\n",
         "    content\n",
         "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
         "LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\n",
-        "ON daily_stats.analytics_date = dim_date.date\n",
-        "LEFT JOIN avg_stats_by_weekday\n",
-        "ON dim_date.weekday = avg_stats_by_weekday.weekday\n",
-        "LEFT JOIN total_stats\n",
-        "ON daily_stats.post_id = total_stats.post_id\n"
+        "ON daily_stats.analytics_date = dim_date.date\n"
       ],
       "parameters": [
         {
@@ -357,7 +328,7 @@
         },
         {
           "displayName": "Aggregated Engagement Rate",
-          "description": "",
+          "description": "Ratio of observed sums for the active filter only when every included row has both counts and the denominator is positive; not complete post lifetime performance.",
           "expression": "CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END"
         },
         {
@@ -377,18 +348,73 @@
         },
         {
           "displayName": "Aggregate Count of Posts Published",
-          "description": "",
+          "description": "Distinct source URLs observed in rankings on their reported publication date; not all posts published.",
           "expression": "COUNT(\r\n    DISTINCT CASE \r\n    WHEN analytics_date = post_publish_date \r\n    THEN post_id\r\n    END\r\n)"
         },
         {
           "displayName": "Day 0 Impressions",
           "description": "",
           "expression": "SUM(CASE \r\n    WHEN analytics_date = post_publish_date\r\n    THEN impressions\r\n    END\r\n)"
+        }
+      ]
+    },
+    {
+      "name": "a71b24c8",
+      "displayName": "observed_post_metadata",
+      "queryLines": [
+        "SELECT\n",
+        "    post_id,\n",
+        "    CASE WHEN COUNT(DISTINCT post_publish_date) = 1 THEN MAX(post_publish_date) END AS post_publish_date,\n",
+        "    CASE WHEN COUNT(DISTINCT title) = 1 THEN MAX(title) END AS title,\n",
+        "    CASE WHEN COUNT(DISTINCT content) = 1 THEN MAX(content) END AS content\n",
+        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE)\n",
+        "GROUP BY post_id\n"
+      ],
+      "parameters": [
+        {
+          "displayName": "GOLD_CATALOG",
+          "keyword": "GOLD_CATALOG",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "gold"
+                }
+              ]
+            }
+          }
         },
         {
-          "displayName": "Ranked Days After Post by Engagement Rate",
-          "description": "",
-          "expression": "rank() OVER (PARTITION BY post_id ORDER BY (CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END) DESC NULLS LAST)"
+          "displayName": "GOLD_SCHEMA",
+          "keyword": "GOLD_SCHEMA",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "linkedin"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "displayName": "FCT_DAILY_POST_STATS_TABLE",
+          "keyword": "FCT_DAILY_POST_STATS_TABLE",
+          "dataType": "STRING",
+          "defaultSelection": {
+            "values": {
+              "dataType": "STRING",
+              "values": [
+                {
+                  "value": "fct_daily_post_statistics"
+                }
+              ]
+            }
+          }
         }
       ]
     }
@@ -418,11 +444,6 @@
                     {
                       "name": "avg(impressions)",
                       "expression": "AVG(`impressions`)"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total', 'others')"
                     }
                   ],
                   "disaggregated": false
@@ -478,8 +499,8 @@
                 }
               },
               "frame": {
-                "title": "Average Post Statistics by Weekday",
-                "showTitle": true
+                "showTitle": true,
+                "title": "Mean known ranked-post observations by weekday"
               }
             }
           },
@@ -497,7 +518,7 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "daily(analytics_date)",
@@ -510,11 +531,6 @@
                     {
                       "name": "sum(impressions)",
                       "expression": "SUM(`impressions`)"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -571,8 +587,8 @@
                 }
               },
               "frame": {
-                "title": "Daily Total Statistics",
-                "showTitle": true
+                "showTitle": true,
+                "title": "Daily profile totals (observed dates)"
               }
             }
           },
@@ -603,11 +619,6 @@
                     {
                       "name": "post_id",
                       "expression": "`post_id`"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -650,7 +661,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Ranked Daily Posts by Impressions"
+                "title": "Observed ranked-post impressions by age"
               }
             }
           },
@@ -810,11 +821,11 @@
                   "datasetName": "79027dcc",
                   "fields": [
                     {
-                      "name": "min(impressions)",
+                      "name": "Lowest known daily impressions",
                       "expression": "MIN(`impressions`)"
                     },
                     {
-                      "name": "max(impressions)",
+                      "name": "Highest known daily impressions",
                       "expression": "MAX(`impressions`)"
                     }
                   ],
@@ -824,18 +835,20 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "counter",
+              "widgetType": "table",
               "encodings": {
-                "value": {
-                  "fieldName": "max(impressions)"
-                },
-                "target": {
-                  "fieldName": "min(impressions)"
-                }
+                "columns": [
+                  {
+                    "fieldName": "Lowest known daily impressions"
+                  },
+                  {
+                    "fieldName": "Highest known daily impressions"
+                  }
+                ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Highest and lowest daily impressions"
+                "title": "Known daily profile impressions range"
               }
             }
           },
@@ -856,11 +869,11 @@
                   "datasetName": "79027dcc",
                   "fields": [
                     {
-                      "name": "min(engagements)",
+                      "name": "Lowest known daily engagements",
                       "expression": "MIN(`engagements`)"
                     },
                     {
-                      "name": "max(engagements)",
+                      "name": "Highest known daily engagements",
                       "expression": "MAX(`engagements`)"
                     }
                   ],
@@ -870,18 +883,20 @@
             ],
             "spec": {
               "version": 2,
-              "widgetType": "counter",
+              "widgetType": "table",
               "encodings": {
-                "value": {
-                  "fieldName": "max(engagements)"
-                },
-                "target": {
-                  "fieldName": "min(engagements)"
-                }
+                "columns": [
+                  {
+                    "fieldName": "Lowest known daily engagements"
+                  },
+                  {
+                    "fieldName": "Highest known daily engagements"
+                  }
+                ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Highest and lowest daily engagements"
+                "title": "Known daily profile engagements range"
               }
             }
           },
@@ -899,11 +914,11 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "measure(Aggregated Engagement Rate)",
-                      "expression": "MEASURE(`Aggregated Engagement Rate`)"
+                      "expression": "CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END"
                     }
                   ],
                   "disaggregated": false
@@ -914,7 +929,7 @@
               "version": 2,
               "frame": {
                 "showTitle": true,
-                "title": "Average engagement rate"
+                "title": "Profile engagement / impressions (selected dates)"
               },
               "widgetType": "counter",
               "encodings": {
@@ -966,6 +981,40 @@
                   ],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "232133be_c2b17097_post_publish_date",
+                "query": {
+                  "datasetName": "c2b17097",
+                  "fields": [
+                    {
+                      "name": "post_publish_date",
+                      "expression": "`post_publish_date`"
+                    },
+                    {
+                      "name": "post_publish_date_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "232133be_a71b24c8_post_publish_date",
+                "query": {
+                  "datasetName": "a71b24c8",
+                  "fields": [
+                    {
+                      "name": "post_publish_date",
+                      "expression": "`post_publish_date`"
+                    },
+                    {
+                      "name": "post_publish_date_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -976,25 +1025,20 @@
                   {
                     "fieldName": "post_publish_date",
                     "queryName": "dashboards/01f0c2204d911ea4b0f64dacde266fc8/datasets/01f0c22d8ab2189aafade7e9091f045a_post_publish_date"
+                  },
+                  {
+                    "fieldName": "post_publish_date",
+                    "queryName": "232133be_c2b17097_post_publish_date"
+                  },
+                  {
+                    "fieldName": "post_publish_date",
+                    "queryName": "232133be_a71b24c8_post_publish_date"
                   }
                 ]
               },
               "frame": {
                 "showTitle": true,
-                "title": "Date of posts"
-              },
-              "selection": {
-                "defaultSelection": {
-                  "range": {
-                    "dataType": "DATE",
-                    "min": {
-                      "value": "2025-08-01T00:00:00.000"
-                    },
-                    "max": {
-                      "value": "2040-10-06T23:59:59.999"
-                    }
-                  }
-                }
+                "title": "Publication date (post views only; All includes unknown)"
               }
             }
           },
@@ -1049,6 +1093,23 @@
                   ],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "44497927_a71b24c8_post_id",
+                "query": {
+                  "datasetName": "a71b24c8",
+                  "fields": [
+                    {
+                      "name": "post_id",
+                      "expression": "`post_id`"
+                    },
+                    {
+                      "name": "post_id_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -1063,6 +1124,10 @@
                   {
                     "fieldName": "post_id",
                     "queryName": "dashboards/01f0c2204d911ea4b0f64dacde266fc8/datasets/01f0c222f7de1f9aaa03c1349e9c6c1b_post_id"
+                  },
+                  {
+                    "fieldName": "post_id",
+                    "queryName": "44497927_a71b24c8_post_id"
                   }
                 ]
               },
@@ -1355,20 +1420,15 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "a71b24c8",
                   "fields": [
                     {
-                      "name": "analytics_weekday",
-                      "expression": "`analytics_weekday`"
+                      "name": "post_id",
+                      "expression": "`post_id`"
                     },
                     {
                       "name": "title",
                       "expression": "`title`"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "IN_RANGE(`days_since_post`, 0, 0)"
                     }
                   ],
                   "disaggregated": true
@@ -1376,461 +1436,21 @@
               }
             ],
             "spec": {
-              "version": 1,
+              "version": 2,
               "widgetType": "table",
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "analytics_weekday",
-                    "booleanValues": [
-                      "false",
-                      "true"
-                    ],
-                    "imageUrlTemplate": "{{ @ }}",
-                    "imageTitleTemplate": "{{ @ }}",
-                    "imageWidth": "",
-                    "imageHeight": "",
-                    "linkUrlTemplate": "{{ @ }}",
-                    "linkTextTemplate": "{{ @ }}",
-                    "linkTitleTemplate": "{{ @ }}",
-                    "linkOpenInNewTab": true,
-                    "type": "string",
-                    "displayAs": "string",
-                    "visible": true,
-                    "order": 100010,
-                    "title": "weekday",
-                    "allowSearch": false,
-                    "alignContent": "left",
-                    "allowHTML": false,
-                    "highlightLinks": false,
-                    "useMonospaceFont": false,
-                    "preserveWhitespace": false
+                    "fieldName": "post_id"
                   },
                   {
-                    "fieldName": "title",
-                    "booleanValues": [
-                      "false",
-                      "true"
-                    ],
-                    "imageUrlTemplate": "{{ @ }}",
-                    "imageTitleTemplate": "{{ @ }}",
-                    "imageWidth": "",
-                    "imageHeight": "",
-                    "linkUrlTemplate": "{{ @ }}",
-                    "linkTextTemplate": "{{ @ }}",
-                    "linkTitleTemplate": "{{ @ }}",
-                    "linkOpenInNewTab": true,
-                    "type": "string",
-                    "displayAs": "string",
-                    "visible": true,
-                    "order": 100015,
-                    "title": "title",
-                    "allowSearch": false,
-                    "alignContent": "left",
-                    "allowHTML": false,
-                    "highlightLinks": false,
-                    "useMonospaceFont": false,
-                    "preserveWhitespace": false
+                    "fieldName": "title"
                   }
                 ]
               },
-              "invisibleColumns": [
-                {
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "post_id",
-                  "type": "string",
-                  "displayAs": "string",
-                  "order": 100000,
-                  "title": "post_id",
-                  "allowSearch": false,
-                  "alignContent": "left",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "dateTimeFormat": "DD/MM/YYYY",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "post_publish_date",
-                  "type": "date",
-                  "displayAs": "datetime",
-                  "order": 100001,
-                  "title": "post_publish_date",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "dateTimeFormat": "DD/MM/YYYY HH:mm:ss.SSS",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "post_publish_timestamp",
-                  "type": "datetime",
-                  "displayAs": "datetime",
-                  "order": 100002,
-                  "title": "post_publish_timestamp",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "impressions",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100003,
-                  "title": "impressions",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "engagements",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100004,
-                  "title": "engagements",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "dateTimeFormat": "DD/MM/YYYY",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_date",
-                  "type": "date",
-                  "displayAs": "datetime",
-                  "order": 100005,
-                  "title": "analytics_date",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_day",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100006,
-                  "title": "analytics_day",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_month",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100007,
-                  "title": "analytics_month",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_year",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100008,
-                  "title": "analytics_year",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_week",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100009,
-                  "title": "analytics_week",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "analytics_is_weekend",
-                  "type": "boolean",
-                  "displayAs": "boolean",
-                  "order": 100011,
-                  "title": "analytics_is_weekend",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "days_since_post",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100012,
-                  "title": "days_since_post",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "change_in_impressions",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100013,
-                  "title": "change_in_impressions",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "numberFormat": "0",
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "change_in_engagements",
-                  "type": "integer",
-                  "displayAs": "number",
-                  "order": 100014,
-                  "title": "change_in_engagements",
-                  "allowSearch": false,
-                  "alignContent": "right",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                },
-                {
-                  "booleanValues": [
-                    "false",
-                    "true"
-                  ],
-                  "imageUrlTemplate": "{{ @ }}",
-                  "imageTitleTemplate": "{{ @ }}",
-                  "imageWidth": "",
-                  "imageHeight": "",
-                  "linkUrlTemplate": "{{ @ }}",
-                  "linkTextTemplate": "{{ @ }}",
-                  "linkTitleTemplate": "{{ @ }}",
-                  "linkOpenInNewTab": true,
-                  "name": "content",
-                  "type": "string",
-                  "displayAs": "string",
-                  "order": 100016,
-                  "title": "content",
-                  "allowSearch": false,
-                  "alignContent": "left",
-                  "allowHTML": false,
-                  "highlightLinks": false,
-                  "useMonospaceFont": false,
-                  "preserveWhitespace": false
-                }
-              ],
-              "allowHTMLByDefault": false,
-              "itemsPerPage": 25,
-              "paginationSize": "default",
-              "condensed": true,
-              "withRowNumber": false,
               "frame": {
                 "showTitle": true,
-                "title": "Post metadata"
+                "title": "Pipeline metadata for observed post"
               }
             }
           },
@@ -1848,16 +1468,11 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "a71b24c8",
                   "fields": [
                     {
                       "name": "content",
                       "expression": "`content`"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "IN_RANGE(`days_since_post`, 0, 0)"
                     }
                   ],
                   "disaggregated": true
@@ -1867,8 +1482,8 @@
             "spec": {
               "version": 2,
               "frame": {
-                "showTitle": false,
-                "title": "Post metadata"
+                "showTitle": true,
+                "title": "Post text from pipeline"
               },
               "rowsPerPage": 25,
               "displayRowNumbers": false,
@@ -1888,8 +1503,7 @@
                       }
                     },
                     "style": {
-                      "type": "image",
-                      "urlTemplate": "{{ @ }}"
+                      "type": "basic"
                     }
                   }
                 ]
@@ -1925,7 +1539,7 @@
               "version": 2,
               "frame": {
                 "showTitle": true,
-                "title": "Day 0 impressions"
+                "title": "Observed publication-day impressions"
               },
               "widgetType": "counter",
               "encodings": {
@@ -1953,12 +1567,7 @@
                   "fields": [
                     {
                       "name": "measure(Aggregated Engagement Rate)",
-                      "expression": "MEASURE(`Aggregated Engagement Rate`)"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`Ranked Days After Post by Engagement Rate` IN (`Ranked Days After Post by Engagement Rate`) OR TRUE"
+                      "expression": "MAX(`daily_engagement_rate`)"
                     }
                   ],
                   "disaggregated": false
@@ -1969,7 +1578,7 @@
               "version": 2,
               "frame": {
                 "showTitle": true,
-                "title": "Peak engagement rate"
+                "title": "Peak known daily engagement / impressions"
               },
               "widgetType": "counter",
               "encodings": {
@@ -2021,7 +1630,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Impressions filtered by days since post"
+                "title": "Observed impressions at selected ages"
               }
             }
           },
@@ -2060,7 +1669,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Engagements filtered by days since post"
+                "title": "Observed engagements at selected ages"
               }
             }
           },
@@ -2085,16 +1694,11 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "c2b17097",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "sum(impressions)",
                       "expression": "SUM(`impressions`)"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -2111,7 +1715,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Total impressions"
+                "title": "Profile impressions on selected date"
               }
             }
           },
@@ -2176,6 +1780,23 @@
                   ],
                   "disaggregated": false
                 }
+              },
+              {
+                "name": "f6d6a1f8_79027dcc_daily(analytics_date)",
+                "query": {
+                  "datasetName": "79027dcc",
+                  "fields": [
+                    {
+                      "name": "daily(analytics_date)",
+                      "expression": "DATE_TRUNC(\"DAY\", `analytics_date`)"
+                    },
+                    {
+                      "name": "daily(analytics_date)_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
               }
             ],
             "spec": {
@@ -2194,6 +1815,10 @@
                   {
                     "fieldName": "daily(analytics_date)",
                     "queryName": "dashboards/01f0c2204d911ea4b0f64dacde266fc8/datasets/01f0c22d8ab2189aafade7e9091f045a_daily(analytics_date)"
+                  },
+                  {
+                    "fieldName": "daily(analytics_date)",
+                    "queryName": "f6d6a1f8_79027dcc_daily(analytics_date)"
                   }
                 ]
               },
@@ -2268,16 +1893,11 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "c2b17097",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "sum(engagements)",
                       "expression": "SUM(`engagements`)"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -2294,7 +1914,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Total engagements"
+                "title": "Profile engagements on selected date"
               }
             }
           },
@@ -2325,11 +1945,6 @@
                     {
                       "name": "post_id",
                       "expression": "`post_id`"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -2376,8 +1991,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Statistics on date of analysis",
-                "showDescription": false
+                "title": "Ranked-post observations on selected date"
               },
               "mark": {
                 "layout": "group"
@@ -2414,9 +2028,6 @@
                     }
                   ],
                   "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total')"
-                    },
                     {
                       "expression": "IN_RANGE(`days_since_post`, 0, 0)"
                     }
@@ -2462,8 +2073,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Posts on this day",
-                "showDescription": false
+                "title": "Observed posts published on selected date"
               },
               "mark": {
                 "layout": "group"
@@ -2484,14 +2094,14 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "avg_impressions_by_weekday",
-                      "expression": "`avg_impressions_by_weekday`"
+                      "expression": "MAX(`avg_impressions_by_weekday`)"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
@@ -2505,7 +2115,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Average impressions on day of week"
+                "title": "All-history mean known profile impressions for weekday"
               }
             }
           },
@@ -2523,14 +2133,14 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "avg_engagements_by_weekday",
-                      "expression": "`avg_engagements_by_weekday`"
+                      "expression": "MAX(`avg_engagements_by_weekday`)"
                     }
                   ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
@@ -2544,7 +2154,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Average engagements on day of week"
+                "title": "All-history mean known profile engagements for weekday"
               }
             }
           },
@@ -2644,8 +2254,8 @@
                 }
               },
               "frame": {
-                "title": "Historical Post Statistics",
-                "showTitle": true
+                "showTitle": true,
+                "title": "Historical profile totals (observed dates)"
               }
             }
           },
@@ -2676,11 +2286,6 @@
                     {
                       "name": "post_id",
                       "expression": "`post_id`"
-                    }
-                  ],
-                  "filters": [
-                    {
-                      "expression": "`post_id` IS NULL OR `post_id` NOT IN ('total')"
                     }
                   ],
                   "disaggregated": false
@@ -2726,8 +2331,7 @@
               },
               "frame": {
                 "showTitle": true,
-                "title": "Ranked Historical Posts by Impressions",
-                "showDescription": false
+                "title": "Observed ranked-post impressions by age"
               }
             }
           },
@@ -2847,27 +2451,22 @@
                     },
                     {
                       "name": "total_engagements",
-                      "expression": "`total_engagements`"
+                      "expression": "SUM(`engagements`)"
                     },
                     {
                       "name": "total_impressions",
-                      "expression": "`total_impressions`"
+                      "expression": "SUM(`impressions`)"
                     },
                     {
                       "name": "engagement_rate",
-                      "expression": "`engagement_rate`"
+                      "expression": "CASE WHEN COUNT(engagements) = COUNT(*) AND COUNT(impressions) = COUNT(*) AND SUM(impressions) > 0 THEN SUM(engagements) / SUM(impressions) END"
                     },
                     {
                       "name": "content",
                       "expression": "`content`"
                     }
                   ],
-                  "filters": [
-                    {
-                      "expression": "IN_RANGE(`days_since_post`, 0, 0)"
-                    }
-                  ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
@@ -2914,6 +2513,10 @@
                     }
                   }
                 ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Observed ranked-post sums (active filters)"
               }
             }
           },
@@ -2947,19 +2550,14 @@
                     },
                     {
                       "name": "total_impressions",
-                      "expression": "`total_impressions`"
+                      "expression": "SUM(`impressions`)"
                     },
                     {
                       "name": "total_engagements",
-                      "expression": "`total_engagements`"
+                      "expression": "SUM(`engagements`)"
                     }
                   ],
-                  "filters": [
-                    {
-                      "expression": "IN_RANGE(`days_since_post`, 0, 0)"
-                    }
-                  ],
-                  "disaggregated": true
+                  "disaggregated": false
                 }
               }
             ],
@@ -2988,6 +2586,10 @@
                     "type": "categorical"
                   }
                 }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Observed ranked-post sums (active filters)"
               }
             }
           },
@@ -3005,7 +2607,7 @@
               {
                 "name": "main_query",
                 "query": {
-                  "datasetName": "2df03904",
+                  "datasetName": "79027dcc",
                   "fields": [
                     {
                       "name": "analytics_weekday",
@@ -3013,7 +2615,7 @@
                     },
                     {
                       "name": "avg(avg_engagements_by_weekday)",
-                      "expression": "AVG(`avg_engagements_by_weekday`)"
+                      "expression": "AVG(`engagements`)"
                     }
                   ],
                   "disaggregated": false
@@ -3039,6 +2641,10 @@
                     "type": "quantitative"
                   }
                 }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Mean known profile engagements by weekday"
               }
             }
           },

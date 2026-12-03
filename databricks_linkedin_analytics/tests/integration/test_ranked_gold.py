@@ -41,7 +41,8 @@ def test_gold_retains_single_metric_posts_unknowns_and_calendar_gaps(spark):
         assert 'IDENTIFIER' not in enriched and 'gold.linkedin.' not in enriched
         enriched_rows=spark.sql(enriched).collect()
         assert len(enriched_rows)==5
-        assert all(r.engagement_rate is None for r in enriched_rows)
+        rate=next(c['expression'] for c in dataset['columns'] if c['displayName']=='Aggregated Engagement Rate')
+        assert all(r.rate is None for r in spark.sql('SELECT '+rate+' AS rate FROM '+names['gold']+' GROUP BY post_id').collect())
         assert all(r.change_in_impressions is None and r.change_in_engagements is None for r in enriched_rows)
         expression=next(c['expression'] for c in dataset['columns'] if c['displayName']=='Aggregate Count of Posts with Impressions')
         assert spark.sql('SELECT '+expression+' AS observed FROM '+names['gold']).first().observed==2

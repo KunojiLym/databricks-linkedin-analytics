@@ -15,6 +15,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-04]
 
 ### Fixed
+- Separate dashboard profile totals from ranked-post observations; correct filtered aggregates, peak rates, metadata visibility/text rendering and publication filter scope. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-dashboard-grain.md).
 - Preserve follower-only profile dates and complete observed-date dimension coverage; keep unverified UTC/SGT projections null with an explicit status. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-gold-date-time-semantics.md).
 - Refuse missing configured posts, patch or details sources before enrichment publication; retain explicit empty-source support. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-metadata-source-availability.md).
 - Stop post enrichment on missing or invalid source/destination widgets instead of silently selecting default tables.
