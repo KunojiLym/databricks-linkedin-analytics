@@ -7,6 +7,7 @@ are projections, not acquisition history or proof of complete profile activity.
 from datetime import date as _ranked_date_type, datetime as _ranked_datetime_type, timezone as _ranked_timezone
 from numbers import Integral, Real
 import re
+import json as _ranked_json
 from urllib.parse import urlsplit
 
 import pandas as pd
@@ -111,6 +112,7 @@ def _ranked_schema_check(actual, expected):
 def ranked_post_frame(spark, frame, metric, analytics_date, *, provenance=None):
     schema = ranked_schema(metric, provenance=provenance is not None)
     day = _ranked_date(analytics_date, required=True)
+    schema["analytics_date"].metadata = {"ranked_report_date": day.isoformat()}
     columns = ["post_url", "post_publish_date", metric]
     if not frame.columns.is_unique or set(frame.columns) != set(columns):
         raise ValueError("Ranking columns differ from the reviewed contract")
@@ -148,6 +150,8 @@ def write_ranked_stage(spark, table, frame, metric, analytics_date, *, provenanc
         _ranked_schema_check(existing.schema, source.schema)
         from pyspark.sql import functions as F
         day = _ranked_date(analytics_date, required=True)
+        if existing.schema["analytics_date"].metadata.get("ranked_report_date") != day.isoformat():
+            raise ValueError("Staging table is unbound or bound to another report date; explicit migration required")
         validate_ranked_projection(existing.select(ranked_schema(metric).fieldNames()), metric)
         if existing.where(F.col("analytics_date") != F.lit(day)).limit(1).count():
             raise ValueError("Staging table contains another report date; review before replacement")
@@ -174,34 +178,136 @@ def validate_ranked_projection(frame, metric):
         raise ValueError("Ranked projection has duplicate source URL/day keys")
 
 
-def replace_ranked_day(spark, source_table, target_table, metric, analytics_date):
-    """Publish a pinned staging version as one day's current observed ranking.
+def _ranked_table_identity(table):
+    return table.detail().select("id").first()[0], int(table.history(1).select("version").first()[0])
 
-    Empty rankings remove stale observations for that date, not other dates.
-    No residual/zero filling, URL-alias deduplication or staging deletion occurs.
-    The source remains available for reconciliation after uncertain commits.
+
+def _ranked_state_schema():
+    from pyspark.sql.types import LongType, StringType, StructField, StructType
+    return StructType([StructField(name, LongType() if name == "target_version" else StringType(), True)
+                       for name in ("state_key", "target_id", "target_version", "contract", "snapshots_json")])
+
+
+def _read_ranked_state(spark, table, target_id, target_version, metric):
+    """A receipt is usable only while its target identity/version fence still matches."""
+    from delta.tables import DeltaTable
+    if not spark.catalog.tableExists(table):
+        return {}, None
+    state = DeltaTable.forName(spark, table)
+    frame = state.toDF()
+    _ranked_schema_check(frame.schema, _ranked_state_schema())
+    rows = frame.limit(2).collect()
+    if len(rows) > 1 or (rows and rows[0].state_key != "projection"):
+        raise ValueError("Ranked publication state requires one reviewed projection row")
+    state_version = int(state.history(1).select("version").first()[0])
+    if not rows:
+        return {}, state_version
+    row = rows[0]
+    if target_id is None or row.target_id != target_id or row.target_version != target_version or row.contract != "ranked-v2:" + metric:
+        return {}, state_version
+    try:
+        snapshots = _ranked_json.loads(row.snapshots_json)
+        if not isinstance(snapshots, dict):
+            raise ValueError("Expected snapshot mapping")
+        for day, receipt in snapshots.items():
+            if _ranked_date(day, required=True).isoformat() != day or set(receipt) != {"source_id", "version", "rows"}:
+                raise ValueError("Invalid receipt")
+            if not isinstance(receipt["source_id"], str) or not receipt["source_id"]:
+                raise ValueError("Invalid source identity")
+            if any(type(receipt[k]) is not int or receipt[k] < 0 for k in ("version", "rows")):
+                raise ValueError("Invalid receipt counters")
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Ranked publication state is malformed; reconcile before replay") from exc
+    return snapshots, state_version
+
+
+def _write_ranked_state(spark, table, target_id, target_version, metric, snapshots, prior_version):
+    from delta.tables import DeltaTable
+    frame = spark.createDataFrame([("projection", target_id, target_version, "ranked-v2:" + metric,
+                                  _ranked_json.dumps(snapshots, sort_keys=True))], _ranked_state_schema())
+    if spark.catalog.tableExists(table):
+        state = DeltaTable.forName(spark, table)
+        if prior_version is None or int(state.history(1).select("version").first()[0]) != prior_version:
+            raise RuntimeError("Ranked publication state changed concurrently; reconcile before replay")
+        (state.alias("t").merge(frame.alias("s"), "t.state_key = s.state_key")
+         .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute())
+    else:
+        if prior_version is not None:
+            raise RuntimeError("Ranked publication state disappeared; reconcile before replay")
+        frame.write.format("delta").saveAsTable(table)
+
+
+def replace_ranked_days(spark, stages, target_table, metric):
+    """Publish changed stage versions; validate the target once per batch.
+
+    The sidecar state is fenced by target Delta identity/version. A missing,
+    stale or uncommitted receipt causes safe replay, never false completion.
+    Target and state are separate commits: lost acknowledgements can repeat work.
+    Requires exclusive target/state writers and separately retained inputs.
     """
     from delta.tables import DeltaTable
     from pyspark.sql import functions as F
-    day = _ranked_date(analytics_date, required=True)
-    staging = DeltaTable.forName(spark, source_table)
-    version = staging.history(1).select("version").first()[0]
-    source = spark.read.option("versionAsOf", version).table(source_table)
-    has_provenance = any(c in source.columns for c in RANKED_PROVENANCE)
-    _ranked_schema_check(source.schema, ranked_schema(metric, provenance=has_provenance))
-    source = source.select(ranked_schema(metric).fieldNames())
-    validate_ranked_projection(source, metric)
-    if source.where(F.col("analytics_date") != F.lit(day)).limit(1).count():
-        raise ValueError("Staging report date differs from selected date")
-    rows = source.count()
+    ranked_schema(metric)  # Validate metric even for an empty batch.
+    selected = [(name, _ranked_date(day, required=True)) for name, day in stages]
+    if len({day for _, day in selected}) != len(selected) or len({name for name, _ in selected}) != len(selected):
+        raise ValueError("Multiple stages claim the same report date or source")
+    if not selected:
+        return {}
+    state_table = target_table + "_ranked_publication_state"
     if spark.catalog.tableExists(target_table):
         target = DeltaTable.forName(spark, target_table)
+        target_id, target_version = _ranked_table_identity(target)
         validate_ranked_projection(target.toDF(), metric)
-        (target.alias("t").merge(source.alias("s"), "t.post_url = s.post_url AND t.analytics_date = s.analytics_date")
-         .whenMatchedUpdateAll().whenNotMatchedInsertAll()
-         .whenNotMatchedBySourceDelete(condition=F.col("t.analytics_date") == F.lit(day)).execute())
     else:
-        source.write.format("delta").saveAsTable(target_table)
-    if staging.history(1).select("version").first()[0] != version:
-        raise RuntimeError("Staging changed during publication; retain both tables and reconcile")
-    return {"source_version": int(version), "rows": rows}
+        target, target_id, target_version = None, None, None
+    snapshots, state_version = _read_ranked_state(spark, state_table, target_id, target_version, metric)
+    results, changed = {}, False
+    for source_table, day in selected:
+        staging = DeltaTable.forName(spark, source_table)
+        source_id, version = _ranked_table_identity(staging)
+        receipt = snapshots.get(day.isoformat())
+        if receipt and receipt["source_id"] == source_id and receipt["version"] == version:
+            results[source_table] = dict(source_version=version, rows=receipt["rows"], skipped=True)
+            continue
+        source = spark.read.option("versionAsOf", version).table(source_table)
+        has_provenance = any(c in source.columns for c in RANKED_PROVENANCE)
+        _ranked_schema_check(source.schema, ranked_schema(metric, provenance=has_provenance))
+        if source.schema["analytics_date"].metadata.get("ranked_report_date") != day.isoformat():
+            raise ValueError("Staging report date differs or lacks an explicit binding")
+        source = source.select(*[F.col(c).alias(c, metadata={}) for c in ranked_schema(metric).fieldNames()])
+        validate_ranked_projection(source, metric)
+        if source.where(F.col("analytics_date") != F.lit(day)).limit(1).count():
+            raise ValueError("Staging report date differs from selected date")
+        rows = source.count()
+        if target is not None:
+            if _ranked_table_identity(target) != (target_id, target_version):
+                raise RuntimeError("Ranked target changed concurrently; retain stages and reconcile")
+            match = ((F.col("t.analytics_date") == F.lit(day)) &
+                     (F.col("t.post_url") == F.col("s.post_url")) &
+                     (F.col("t.analytics_date") == F.col("s.analytics_date")))
+            (target.alias("t").merge(source.alias("s"), match)
+             .whenMatchedUpdateAll().whenNotMatchedInsertAll()
+             .whenNotMatchedBySourceDelete(condition=F.col("t.analytics_date") == F.lit(day)).execute())
+            after_id, after_version = _ranked_table_identity(target)
+            if after_id != target_id or after_version not in (target_version, target_version + 1):
+                raise RuntimeError("Ranked target publication is uncertain; retain stages and reconcile")
+            target_version = after_version
+        else:
+            source.write.format("delta").saveAsTable(target_table)
+            target = DeltaTable.forName(spark, target_table)
+            target_id, target_version = _ranked_table_identity(target)
+        if _ranked_table_identity(staging) != (source_id, version):
+            raise RuntimeError("Staging changed during publication; retain both tables and reconcile")
+        snapshots[day.isoformat()] = dict(source_id=source_id, version=version, rows=rows)
+        results[source_table] = dict(source_version=version, rows=rows, skipped=False)
+        changed = True
+    if _ranked_table_identity(target) != (target_id, target_version):
+        raise RuntimeError("Ranked target changed before receipt; reconcile before replay")
+    if changed:
+        _write_ranked_state(spark, state_table, target_id, target_version, metric, snapshots, state_version)
+    return results
+
+
+def replace_ranked_day(spark, source_table, target_table, metric, analytics_date):
+    """Single-day entry point; batch callers should use replace_ranked_days."""
+    return replace_ranked_days(spark, [(source_table, analytics_date)], target_table, metric)[source_table]

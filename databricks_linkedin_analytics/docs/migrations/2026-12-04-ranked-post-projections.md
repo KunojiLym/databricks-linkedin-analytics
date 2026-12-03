@@ -79,3 +79,30 @@ migration acceptance.
 
 - [Delta conditional unmatched-source deletion](https://docs.delta.io/delta-update/)
 - [Databricks table version reads](https://docs.databricks.com/aws/en/tables/history)
+
+## Changed-version publication receipts
+
+Silver publication uses one batch call per metric and validates the full target
+once before the batch. A sidecar Delta table named
+"<silver_table>_ranked_publication_state" stores the contract, target Delta ID and
+version, plus each report date's source Delta ID, version and row count. Unchanged
+sources are skipped only while that target fence still matches. A recreated source
+or any external target change invalidates the corresponding skip evidence.
+
+Data and state are separate commits. Missing or stale state causes replay; it is
+never treated as completion. A failed state write may repeat already-applied work,
+while an acknowledged or unacknowledged committed state can safely skip the same
+source version. Preserve and grant managed-writer access to the sidecar together
+with the projection. Conflicting state writers, malformed matching receipts and
+uncertain target/source changes stop for reconciliation. This does not replace
+cross-job writer coordination or a durable acquisition/file-completion ledger.
+
+Personal metadata seeding reads only the impressions/engagements stages for inputs
+successfully written and routed in the current run. Retained older stages, including
+legacy schemas, do not enter that union. The reference post-ingestion seeding scan
+still needs a bounded per-run source manifest before scale acceptance.
+
+Empty stages retain an explicit report-date binding in analytics_date column
+metadata. Missing or mismatched bindings refuse; migration must restore them from
+reviewed source evidence. The v2 receipt contract does not trust older receipts.
+Silver strips that stage-only binding because it contains multiple report dates.

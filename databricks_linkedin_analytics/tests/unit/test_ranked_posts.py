@@ -80,3 +80,9 @@ def test_unreviewed_shape_or_populated_separator_refuses(change):
 def test_big_integer_is_not_coerced_to_float():
     got=ranked.parse_ranked_posts(workbook([['https://example.test/one',None,2**53+1,None,None,None,None]]))
     assert got['engagements'].iloc[0].engagements == 2**53+1
+
+
+@pytest.mark.parametrize('stages',[[('one','2025-10-01'),('two','2025-10-01')],[('one','2025-10-01'),('one','2025-10-02')]])
+def test_ambiguous_batch_selection_refuses_before_any_spark_access(stages):
+    with pytest.raises(ValueError,match='Multiple stages'):
+        ranked.replace_ranked_days(None,stages,'target','impressions')
