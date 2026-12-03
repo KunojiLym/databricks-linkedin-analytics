@@ -1,38 +1,50 @@
-# Maintainability and code organization
+# Maintainability and deployment contracts
 
-Maps to the following post in [Build Your Own LinkedIn Analytics](https://www.yzouyang.com/category/blog-series/build-your-own-linkedin-analytics/): 
-- [Part 9: Making a Maintainable Pipeline](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-9-making-a-maintainable-pipeline/)
+Version notebooks, resource definitions and dashboard JSON together. Git restores
+code; it does not restore input files, table contents, permissions or bundle state.
+Read the [target migration](migrations/2026-12-04-bundle-target-context.md) and
+[coordinator recovery](migrations/2026-12-04-coordinated-writer.md) before deployment.
 
-## Principles
-- Keep single responsibility per notebook: ingestion, transformation, modeling
-- Extract reusable code into importable modules in `src/` where appropriate
-- Keep configuration in `resources/variables.yml` rather than hard-coding
+## Configuration and identities
 
-## Repository conventions
-- Notebooks: `src/linkedin_analytics_jobs/<stage>/<notebook>.ipynb`
-- SQL DDL: `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/`
-- Resource manifests: `databricks_linkedin_analytics/resources/*.yml`
+[Targets](../databricks.yml) require CLI 0.283.0 or newer. Dev selects linkedin_dev
+and retains the deployment lock; production uses a deployer-independent Shared
+workspace root and requires an explicit pipeline_runner service-principal
+application ID. The deployer authenticates separately through Databricks unified
+authentication. Removed client_id/client_secret bundle variables were unused;
+local override files are not a secret store. Production branch checking is a
+convenience guard, not a substitute for protected review and deployment access.
 
-## Versioning and changes
-- When changing schema or table names, add a migration note in `docs/maintainability.md` and update `resources/schemas.yml` and `variables.yml`
-- For breaking schema changes, plan a backfill run and document how to re-run the gold pipeline for affected partitions
+[Dashboard context](../resources/dashboards.yml) follows the configured gold
+catalog and the resolved schema resource name. Its SQL uses unqualified table
+identifier parameters; stale gold/linkedin parameters no longer override context.
+Custom gold table names still require matching dashboard table-parameter defaults
+and native verification. Catalog/schema context does not restrict data privileges.
 
-## Testing and CI
-- Use `pytest` for unit testing Python modules (run via `uv run pytest`).
-- Tests run locally using mocks for PySpark, bypassing Databricks Connect restrictions.
-- A CI/CD workflow validates bundle syntax and runs unit tests on every PR.
+Development resource prefixes and target labels do not establish full isolation.
+Inspect resolved jobs, volumes, tables, monitors, app resources, dashboard queries
+and permissions. Native tests must prove non-overlap and deny unintended access.
+The target migration changes resource/state addresses; never use it as an automatic
+move or duplicate deployment over an existing installation.
 
-## Refactoring tips
-- Move commonly-reused functions from notebooks into `src/linkedin_analytics_jobs/utils/` (e.g., `pipeline_utils.py`) or `src/excel_ingestion_app/utils/` (e.g., `excel_validator.py`).
-- Use absolute imports in notebooks after adding the `utils` path to `sys.path`.
-- Ensure utility functions are generic and accept/infer the Spark session to stay testable.
+## Code and tests
 
-## Configuration
-- Bundle and resource definitions live in `databricks_linkedin_analytics/databricks.yml` and `databricks_linkedin_analytics/resources/*.yml`.
+Keep reusable code in [utils](../src/linkedin_analytics_jobs/utils/) and compare
+embedded notebook helpers with the tested modules. Required configuration errors
+stop active notebooks instead of selecting fallback destinations. A task boundary
+does not itself make partial effects replayable.
 
-## Variables
-- Default values live in `databricks_linkedin_analytics/resources/variables.yml`; override per target in `.databricks/bundle/<target>/variable-overrides.json` if needed.
+Unit tests inspect parsing and resource contracts; local Spark/Delta tests execute
+actual notebook and dashboard logic, including lost acknowledgements and different
+SQL namespaces. CI runs both suites. Credentialed bundle validation is conditional
+and can be skipped; a green PR is not evidence of native validation or deployment.
+See the [workflow](../../.github/workflows/ci_cd_bundle.yml) and
+[target regression](../tests/integration/test_dashboard_grain.py).
 
-## Reference
-- Migration template: `docs/migration_note_template.md`
-- Documentation hygiene: `docs/documentation_hygiene.md`
+For schema/resource changes, add a migration with original bytes/versions,
+compatible targets, acceptance and rollback. Restoring a Git commit or one Delta
+table cannot atomically undo a multi-table/file run. Independent backups and
+reviewed recovery remain necessary.
+
+[Tutorial Part 9](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-9-making-a-maintainable-pipeline/)
+and [documentation conventions](documentation_hygiene.md).

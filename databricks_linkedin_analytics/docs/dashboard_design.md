@@ -43,6 +43,11 @@ only; matching column names alone do not connect datasets. Cross-filter and defa
 behavior must be checked in the imported dashboard. See the
 [Databricks filter guide](https://docs.databricks.com/aws/en/dashboards/manage/filters).
 
+Dataset catalog/schema context comes from the resolved gold resource through the
+bundle (CLI >=0.283.0); the historical fixed namespace parameters are removed.
+Custom table-name parameters still need alignment with the deployed gold names.
+See the [target migration](migrations/2026-12-04-bundle-target-context.md).
+
 Dataset queries and identifier parameters require reviewed read permissions.
 Dashboard filters are display controls, not access restrictions; restrict source
 columns/rows and permissions before sharing. See

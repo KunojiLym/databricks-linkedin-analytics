@@ -47,7 +47,7 @@ def dashboard_data(spark):
             if dataset['displayName']=='dim_timestamp': continue
             sql=''.join(dataset['queryLines'])
             for variable,name in names.items():
-                sql=sql.replace("IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :"+variable+")",name)
+                sql=sql.replace("IDENTIFIER (:"+variable+")",name)
             view='dashboard_dataset_'+uuid.uuid4().hex
             spark.sql(sql).createOrReplaceTempView(view)
             views[dataset['name']]=view
@@ -163,3 +163,49 @@ def test_filter_bindings_and_publication_filter_scope(dashboard_data):
     targets={q['query']['datasetName'] for q in publication['queries']}
     assert {'c2b17097','2df03904'} <= targets
     assert '79027dcc' not in targets
+
+
+def test_dashboard_queries_follow_the_selected_schema(spark, dashboard_data):
+    """Execute original query text in two real SQL namespaces.
+
+    Spark models query context; native CLI/dashboard propagation remains a gate.
+    """
+    from pyspark.sql import functions as F
+    dashboard,names,_,_=dashboard_data
+    original=spark.catalog.currentDatabase()
+    schemas=['dashboard_target_'+uuid.uuid4().hex for _ in range(2)]
+    outputs=[]
+    try:
+        for index,schema in enumerate(schemas):
+            spark.sql('CREATE DATABASE '+schema)
+            for parameter,fixture in [('FCT_DAILY_POST_STATS_TABLE',names['FCT_DAILY_POST_STATS_TABLE']),
+                                      ('FCT_DAILY_PROFILE_STATS_TABLE',names['FCT_DAILY_PROFILE_STATS_TABLE']),
+                                      ('DIM_DATE_TABLE',names['DIM_DATE_TABLE'])]:
+                definition=next(p for d in dashboard['datasets'] for p in d['parameters'] if p['keyword']==parameter)
+                table=definition['defaultSelection']['values']['values'][0]['value']
+                frame=spark.table(fixture)
+                if 'impressions' in frame.columns:
+                    frame=frame.withColumn('impressions',F.col('impressions')*(index+1))
+                frame.write.format('delta').saveAsTable(schema+'.'+table)
+            stamp=next(d for d in dashboard['datasets'] if d['displayName']=='dim_timestamp')
+            stamp_name=next(p for p in stamp['parameters'] if p['keyword']=='DIM_TIMESTAMP_TABLE')['defaultSelection']['values']['values'][0]['value']
+            spark.createDataFrame([(index,)],'timestamp_key bigint').write.format('delta').saveAsTable(schema+'.'+stamp_name)
+            spark.catalog.setCurrentDatabase(schema)
+            rows={}
+            for dataset in dashboard['datasets']:
+                parameters={p['keyword']:p['defaultSelection']['values']['values'][0]['value'] for p in dataset['parameters']}
+                # Map the old fixed UC namespace to the first local fixture only.
+                # This avoids OSS catalog limits without following the active schema.
+                if 'GOLD_CATALOG' in parameters:parameters['GOLD_CATALOG']='spark_catalog'
+                if 'GOLD_SCHEMA' in parameters:parameters['GOLD_SCHEMA']=schemas[0]
+                rows[dataset['displayName']]=spark.sql(''.join(dataset['queryLines']),args=parameters).collect()
+            outputs.append(rows)
+        for dataset in ('fct_daily_post_statistics','enriched_daily_posts','fct_daily_profile_statistics'):
+            sums=[sum(r.impressions or 0 for r in result[dataset]) for result in outputs]
+            assert sums[0]>0 and sums[1]==2*sums[0],(dataset,sums)
+        assert outputs[0]['dim_timestamp'][0].timestamp_key==0
+        assert outputs[1]['dim_timestamp'][0].timestamp_key==1
+        assert len(outputs[0]['observed_post_metadata'])==len(outputs[1]['observed_post_metadata'])==2
+    finally:
+        spark.catalog.setCurrentDatabase(original)
+        for schema in schemas:spark.sql('DROP DATABASE IF EXISTS '+schema+' CASCADE')

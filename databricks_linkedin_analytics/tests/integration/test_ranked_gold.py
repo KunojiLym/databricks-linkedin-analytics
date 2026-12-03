@@ -37,7 +37,7 @@ def test_gold_retains_single_metric_posts_unknowns_and_calendar_gaps(spark):
         dataset=next(d for d in dashboard['datasets'] if d['displayName']=='enriched_daily_posts')
         enriched=''.join(dataset['queryLines'])
         for variable,key in [('FCT_DAILY_POST_STATS_TABLE','gold'),('DIM_DATE_TABLE','dates')]:
-            enriched=enriched.replace("IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :"+variable+")",names[key])
+            enriched=enriched.replace("IDENTIFIER (:"+variable+")",names[key])
         assert 'IDENTIFIER' not in enriched and 'gold.linkedin.' not in enriched
         enriched_rows=spark.sql(enriched).collect()
         assert len(enriched_rows)==5
@@ -69,7 +69,7 @@ def test_profile_definition_and_dashboard_binding_match_profile_grain(spark):
         spark.sql(query).createOrReplaceTempView(names['gold'])
         dashboard=json.loads((root/'4. data product/LinkedIn Statistics.lvdash.json').read_text(encoding='utf-8'))
         dataset=next(d for d in dashboard['datasets'] if d['displayName']=='fct_daily_profile_statistics')
-        bound=''.join(dataset['queryLines']).replace("IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_PROFILE_STATS_TABLE)",names['gold'])
+        bound=''.join(dataset['queryLines']).replace("IDENTIFIER (:FCT_DAILY_PROFILE_STATS_TABLE)",names['gold'])
         rows=spark.sql(bound).orderBy('analytics_date').collect()
         assert len(rows)==2 and rows[0].engagements is None and rows[0].new_followers is None
         assert rows[1].new_followers==3 and rows[1].change_in_impressions==-10

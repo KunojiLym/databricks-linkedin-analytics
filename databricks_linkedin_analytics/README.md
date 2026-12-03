@@ -8,7 +8,7 @@ This directory is the Databricks Asset Bundle for the LinkedIn analytics medalli
 
 - `src/linkedin_analytics_jobs/` — notebooks and SQL for bronze ingestion, silver transformation, gold modeling, and the dashboard
 - `src/excel_ingestion_app/` — Streamlit app for Excel uploads to Unity Catalog
-- `resources/jobs.yml` — job orchestration (silver tasks, gold pipeline trigger, dashboard refresh)
+- `resources/jobs.yml` — coordinated bronze-to-dashboard writer and arrival dispatchers
 - `resources/pipelines.yml` — gold `gold_create` pipeline
 - `databricks.yml` — bundle targets (`dev`, `prod`)
 
@@ -18,12 +18,14 @@ Work from this directory (the one that contains `databricks.yml`). From the repo
 
 ```bash
 databricks auth login --host <workspace-url>
-databricks bundle deploy --target dev
+databricks bundle validate --target dev
 ```
+
+Read the target migration in the quickstart before deployment. CLI >=0.283.0 is required; validation alone does not accept native permissions, isolation or recovery.
 
 Personal access tokens and `DATABRICKS_HOST` / `DATABRICKS_TOKEN` environment variables remain optional; see [Databricks CLI authentication](https://docs.databricks.com/aws/en/dev-tools/cli/authentication).
 
-Deployed resources come from `resources/*.yml` — for example the `linkedin transformation` job in [`resources/jobs.yml`](resources/jobs.yml) and the `gold_create` pipeline in [`resources/pipelines.yml`](resources/pipelines.yml). This bundle does not define a template ETL pipeline or `resources/sample_job.job.yml`.
+Deployed resources come from `resources/*.yml` — for example the `linkedin coordinated pipeline` job in [`resources/jobs.yml`](resources/jobs.yml) and the `gold_create` pipeline in [`resources/pipelines.yml`](resources/pipelines.yml). This bundle does not define a template ETL pipeline or `resources/sample_job.job.yml`.
 
 ## Testing
 
@@ -33,7 +35,7 @@ From this directory:
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest tests/unit
 ```
 
 CI (`.github/workflows/ci_cd_bundle.yml`) installs dependencies from the **repository-root** `pyproject.toml` (`uv sync`), then runs `uv run pytest tests/unit` in this directory. Both flows should work. Bundle validate/deploy jobs run only when Databricks secrets are set; unit tests always run.

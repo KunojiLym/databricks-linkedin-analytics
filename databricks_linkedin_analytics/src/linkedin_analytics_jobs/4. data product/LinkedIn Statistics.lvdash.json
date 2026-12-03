@@ -4,39 +4,9 @@
       "name": "bea9d2f0",
       "displayName": "dim_date",
       "queryLines": [
-        "SELECT * FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE)"
+        "SELECT * FROM IDENTIFIER (:DIM_DATE_TABLE)"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "DIM_DATE_TABLE",
           "keyword": "DIM_DATE_TABLE",
@@ -58,39 +28,9 @@
       "name": "d4e3c8c9",
       "displayName": "dim_timestamp",
       "queryLines": [
-        "SELECT * FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_TIMESTAMP_TABLE)"
+        "SELECT * FROM IDENTIFIER (:DIM_TIMESTAMP_TABLE)"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "DIM_TIMESTAMP_TABLE",
           "keyword": "DIM_TIMESTAMP_TABLE",
@@ -112,39 +52,9 @@
       "name": "c2b17097",
       "displayName": "fct_daily_post_statistics",
       "queryLines": [
-        "SELECT * FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE)"
+        "SELECT * FROM IDENTIFIER (:FCT_DAILY_POST_STATS_TABLE)"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "FCT_DAILY_POST_STATS_TABLE",
           "keyword": "FCT_DAILY_POST_STATS_TABLE",
@@ -176,39 +86,9 @@
         "    CONCAT(WEEKDAY(p.analytics_date), ' ', DATE_FORMAT(p.analytics_date, 'E')) AS analytics_weekday,\n",
         "    AVG(p.impressions) OVER (PARTITION BY WEEKDAY(p.analytics_date)) AS avg_impressions_by_weekday,\n",
         "    AVG(p.engagements) OVER (PARTITION BY WEEKDAY(p.analytics_date)) AS avg_engagements_by_weekday\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_PROFILE_STATS_TABLE) p\n"
+        "FROM IDENTIFIER (:FCT_DAILY_PROFILE_STATS_TABLE) p\n"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "FCT_DAILY_PROFILE_STATS_TABLE",
           "keyword": "FCT_DAILY_PROFILE_STATS_TABLE",
@@ -249,41 +129,11 @@
         "    change_in_engagements,\n",
         "    title,\n",
         "    content\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
-        "LEFT JOIN IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :DIM_DATE_TABLE) dim_date\n",
+        "FROM IDENTIFIER (:FCT_DAILY_POST_STATS_TABLE) daily_stats\n",
+        "LEFT JOIN IDENTIFIER (:DIM_DATE_TABLE) dim_date\n",
         "ON daily_stats.analytics_date = dim_date.date\n"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "FCT_DAILY_POST_STATS_TABLE",
           "keyword": "FCT_DAILY_POST_STATS_TABLE",
@@ -367,40 +217,10 @@
         "    CASE WHEN COUNT(DISTINCT post_publish_date) = 1 THEN MAX(post_publish_date) END AS post_publish_date,\n",
         "    CASE WHEN COUNT(DISTINCT title) = 1 THEN MAX(title) END AS title,\n",
         "    CASE WHEN COUNT(DISTINCT content) = 1 THEN MAX(content) END AS content\n",
-        "FROM IDENTIFIER (:GOLD_CATALOG || '.' || :GOLD_SCHEMA || '.' || :FCT_DAILY_POST_STATS_TABLE)\n",
+        "FROM IDENTIFIER (:FCT_DAILY_POST_STATS_TABLE)\n",
         "GROUP BY post_id\n"
       ],
       "parameters": [
-        {
-          "displayName": "GOLD_CATALOG",
-          "keyword": "GOLD_CATALOG",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "gold"
-                }
-              ]
-            }
-          }
-        },
-        {
-          "displayName": "GOLD_SCHEMA",
-          "keyword": "GOLD_SCHEMA",
-          "dataType": "STRING",
-          "defaultSelection": {
-            "values": {
-              "dataType": "STRING",
-              "values": [
-                {
-                  "value": "linkedin"
-                }
-              ]
-            }
-          }
-        },
         {
           "displayName": "FCT_DAILY_POST_STATS_TABLE",
           "keyword": "FCT_DAILY_POST_STATS_TABLE",

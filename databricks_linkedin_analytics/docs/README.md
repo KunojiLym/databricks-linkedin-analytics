@@ -66,3 +66,5 @@ Thank you for keeping documentation focused and code-centric.
 - [DISCOVERY members-reached migration](migrations/2026-12-04-discovery-counts.md) — missing counts, strict input contracts and reviewed history repair.
 
 See the [metadata source availability gate](migrations/2026-12-04-metadata-source-availability.md) before initializing or restoring enrichment sources.
+
+- [Bundle target migration](migrations/2026-12-04-bundle-target-context.md) — deployment state, explicit production identity, and dashboard namespace changes; review before deploying.

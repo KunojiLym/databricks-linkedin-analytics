@@ -2,6 +2,8 @@
 
 ## 2026-12-04 — Ranked-post projections
 
+- Bind dashboard datasets to the deployed gold namespace, require explicit production runner identity, and stabilize deployment state; see the [target migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-bundle-target-context.md).
+
 Preserve partial TOP POSTS rows with typed nullable fields, replace empty rankings
 and remove stale silver rows only within the selected report date. Retain source
 stages for recovery; refuse incompatible schemas and ambiguous keys. Gold retains

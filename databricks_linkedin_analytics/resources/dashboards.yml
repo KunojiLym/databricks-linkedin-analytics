@@ -8,3 +8,5 @@ resources:
       display_name: LinkedIn Statistics
       file_path: ../src/linkedin_analytics_jobs/4. data product/LinkedIn Statistics.lvdash.json
       warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.gold_catalog}
+      dataset_schema: ${resources.schemas.gold.name}
