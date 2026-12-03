@@ -1,5 +1,12 @@
 variables:
 
+  pipeline_control_table:
+    description: Dedicated Delta custody row in the bronze schema; operator initialization is required.
+    default: pipeline_control
+  ingestion_pause_status:
+    description: Keep PAUSED until coordinated-writer migration and native acceptance pass.
+    default: PAUSED
+
   linkedin_profile_name:
     description: The name of the LinkedIn profile
 
@@ -7,22 +14,13 @@ variables:
   warehouse_id:
     description: The ID of the Databricks SQL warehouse cluster
   pipeline_runner:
-    description: The name of the service principal used to deploy the DAB and run the pipelines
-    default: ${workspace.current_user.userName} 
-    # Value for local development should be provided in .databricks/bundle/dev/variable-overrides.json (git-ignored)
+    description: Required production run-as service-principal application ID; not a user email or deployment credential.
 
   excel_ingestion_app_sp_id:
     description: The Application ID of the service principal for the Excel Ingestion App (used for grants)
     default: "" # Should be provided in variable-overrides.json
   
-  # OAuth settings for Service Principal
-  client_id:
-    description: The client ID of the service principal
-    default: ""
-  client_secret:
-    description: The client secret of the service principal (use with caution)
-    default: ""
-
+  # Authenticate the deployer through Databricks unified authentication, not bundle variables.
   current_user_email:
     description: The email of the user deploying the bundle (used for folder paths and notifications)
     default: ${workspace.current_user.userName}
@@ -65,7 +63,7 @@ variables:
     description: The ID of the landing volume for post metrics Excel files
     default: posts
   landing_patch_volume:
-    description: The ID of the landing volume for patch CSV files
+    description: The ID of the landing volume for patch XLSX files
     default: patch
   ingestion_folder:
     description: The folder in each volume for uploading files to be ingested

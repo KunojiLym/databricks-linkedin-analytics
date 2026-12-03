@@ -20,11 +20,14 @@ class FilenameValidator:
         self.detected_format: Optional[str] = None
 
     def is_valid_format(self) -> bool:
+        self.detected_format = None
+        if any(c in self.filename for c in ('/', '\\')) or any(ord(c) < 32 or ord(c) == 127 for c in self.filename):
+            return False
         # Current: AggregateAnalytics_{Profile With Spaces}_{date}_{date}.xlsx
         aggregate_pattern = (
             r'^AggregateAnalytics_(.+)_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})\.xlsx$'
         )
-        match = re.match(aggregate_pattern, self.filename)
+        match = re.fullmatch(aggregate_pattern, self.filename)
         if match:
             date_start, date_end = match.group(2), match.group(3)
             if _parse_same_dates(date_start, date_end):
@@ -35,7 +38,7 @@ class FilenameValidator:
         content_pattern = (
             r'^Content_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_[a-zA-Z0-9_]+\.xlsx$'
         )
-        match = re.match(content_pattern, self.filename)
+        match = re.fullmatch(content_pattern, self.filename)
         if match:
             date_start, date_end = match.group(1), match.group(2)
             if _parse_same_dates(date_start, date_end):

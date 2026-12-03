@@ -2,6 +2,7 @@
 # See https://docs.databricks.com/dev-tools/bundles/index.html for documentation.
 bundle:
   name: databricks_linkedin_analytics
+  databricks_cli_version: ">= 0.283.0"
   uuid: b4cb3073-4df7-474e-be6e-5b1143586d92
 
 include:
@@ -16,18 +17,28 @@ targets:
     # See also https://docs.databricks.com/dev-tools/bundles/deployment-modes.html.
     mode: development
     default: true
+    bundle:
+      deployment:
+        lock:
+          enabled: true
+    variables:
+      common_schema: linkedin_dev
+      # Unused in dev; prod requires an explicit service-principal application ID.
+      pipeline_runner: ""
     # workspace:
     #   host: ${workspace.host}
   prod:
     mode: production
+    git:
+      branch: main
     workspace:
       # host: ${workspace.host}
-      # We explicitly deploy to /Workspace/Users/<current user> to make sure we only have a single copy in the workspace.
-      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      # Stable across deployers. Reconcile existing bundle state before migration.
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
     run_as:
       service_principal_name: ${var.pipeline_runner}
     variables:
-      dashboard_subscriber: ${var.dashboard_subscriber}
+      monitoring_folder: /Workspace/Shared/${bundle.name}/${bundle.target}/monitoring
     # permissions:
     #   - user_name: <replace with your own user name>
     #     level: CAN_MANAGE

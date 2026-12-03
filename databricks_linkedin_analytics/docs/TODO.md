@@ -1,50 +1,35 @@
-# TODO - Tasks, Improvements, and Next Steps
+# Remaining work and acceptance priorities
 
-This TODO list consolidates actionable items and suggested next steps derived from the repository's "Key takeaways" and ongoing maintenance needs. Items are short and prioritized so contributors can pick small, well-scoped tasks.
+The review branch includes local fixes and tests; a checked implementation item is not native deployment acceptance. See [quickstart](quickstart.md) and the [migration index](README.md).
 
-How to use this file
-- Add a short one-line entry for a task and link to related files or docs.
-- When a PR completes a task, mark the checkbox and add a short changelog entry in `CHANGELOG.md`.
+## P1 — Integrity and recovery before routine ingestion
 
-High priority
-- [x] Integrate Unit Testing and Bundle Validation into CI/CD. (Implemented: `.github/workflows/ci_cd_bundle.yml`)
+- [x] Retain post workbook snapshots, nullable counts and source URLs; seed metadata from configured pipeline records without web scraping.
+- [x] Add typed daily/ranked writes, source stages and an unfinished-run coordinator hold; default arrival triggers to paused.
+- [x] Refuse upload replacement and unsafe paths; stop the app batch on an uncertain acknowledgement.
+- [ ] Accept native writer exclusion, app access/grants, partial-file visibility and coordinated acquisition in an isolated workspace. [Coordinator](migrations/2026-12-04-coordinated-writer.md), [upload custody](migrations/2026-12-04-upload-custody.md).
+- [ ] Reconcile legacy identities/schemas, duplicate source admission and cross-file/table recovery using retained versions. A guarded run is not an atomic transaction across outputs.
+- [ ] Verify current export coverage, aliases, follower history and timezone provenance. Unknown values and partial rankings must not become fabricated zeros or complete totals. [Data contract](data_sources.md).
 
-Medium priority
-- [x] Add short unit tests for any Python modules in `src/` using `pytest` and add test runner instructions.
-- [ ] Add lightweight architecture diagrams to `docs/images/` (SVG) and embed them in `docs/README.md`.
-- [ ] Create `docs/diagrams.svg` or `docs/images/architecture.svg` for the medallion flow.
-- [ ] Add small sample dataset files (anonymized) to `tests/fixtures/` for faster local iteration.
+## P2 — Native deployment and operation
 
-Architecture and modeling
-- [ ] Document partitioning and performance recommendations for gold fact tables (add a short note to `docs/modeling.md`).
-- [ ] Add a short note in `docs/modeling.md` linking to `src/.../pipeline_gold_create/*.sql` for schema details.
+- [x] Bind dashboard datasets to the resolved gold namespace; require explicit production identity and stable state paths.
+- [ ] Reconcile existing deployment/resource bindings and run identity-scoped dev/prod validation before applying. [Target migration](migrations/2026-12-04-bundle-target-context.md).
+- [ ] Accept materialized-view definitions, dashboard import/layout/filters and refresh behavior. [Dashboard migration](migrations/2026-12-04-dashboard-grain.md).
+- [x] Profile retained workbook records and metadata as full snapshots; document failure delivery and recovery boundaries.
+- [ ] Preserve monitor history and verify actual source coverage, permissions, failure delivery and separate dashboard refresh. Agree source-delivery deadlines and ownership before adding no-arrival, duration, unfinished-run-age and quality-threshold alerts. [Observability](observability.md).
+- [x] Run unit and Delta integration suites through GitHub Actions.
+- [ ] Obtain independent review and native validation; passing offline CI or a skipped deploy step is not a release.
 
-Orchestration and operations
-- [ ] Add example `dbx` or `databricks` CLI commands for CI/CD in `docs/quickstart.md` (if desired and tested).
-- [ ] Add minimal monitoring SQL examples in `docs/observability.md` (daily freshness checks and row-count anomaly checks).
+## P3 — Reader and contributor usability
 
-Maintainability
-- [x] Extract frequently used notebook code into `src/` Python modules and add import examples in notebooks.
-- [ ] Add a short migration note template in `docs/maintainability.md` to document schema changes and backfill plans.
+- [ ] Rehearse the standalone quickstart with synthetic workbooks and a clean workspace; document native results and remaining constraints.
+- [ ] Update historical architecture diagrams to show acquisition identity, immutable versions and the coordinator.
+- [ ] Evaluate the existing daily-upload app as a limited UI; extend supported workbook families only with matching admission and recovery tests.
+- [ ] Keep article claims, source links and release status synchronized. Link implementation rather than copying long code blocks.
 
-Documentation hygiene
-- [ ] Keep docs short and high-level. If a doc change affects behavior, add a short changelog item under the latest dated section in `CHANGELOG.md`.
-- [ ] Link key notebooks and SQL files from docs pages rather than embedding code snippets to reduce duplication.
+## P4 — Optional analytics after acceptance
 
-Nice-to-have (lower priority)
-- [ ] Add an MkDocs configuration `mkdocs.yml` and a simple theme if you want a docs site.
-- [ ] Add a small dashboard health badge (if you have a monitoring endpoint) to the README.
-- [ ] **[Low Priority]** Add CI smoke tests/integration tests for critical notebooks via `papermill`. *Note: Partially superseded by modular unit tests and `bundle validate`.*
-
-How to mark progress
-- When completing a task: mark the checkbox, open a PR, and add a brief `CHANGELOG.md` entry under the latest dated section (one-liner).
-
-## Configuration
-- Primary configuration lives in `databricks_linkedin_analytics/databricks.yml` and `databricks_linkedin_analytics/resources/*.yml`.
-
-## Variables
-- Default values are defined in `databricks_linkedin_analytics/resources/variables.yml` and may be overridden per target.
-
-## Reference
-- Doc index: `docs/README.md`
-- Changelog: `CHANGELOG.md`
+- [ ] Add authorized article/multimedia sources and useful dashboard questions with explicit coverage and provenance.
+- [ ] Evaluate forecasting/topic analysis only with sufficient representative data, held-out time periods and leakage controls.
+- [ ] Prototype a curated Genie space; [genie.yml](../resources/genie.yml) is reference guidance only, not an installed resource. Verify table grains, SQL, source coverage and access before trusting answers.

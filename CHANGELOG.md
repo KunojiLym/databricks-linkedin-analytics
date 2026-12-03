@@ -1,8 +1,48 @@
 # Changelog
 
+## 2026-12-04 — Ranked-post projections
+
+- Refuse replacement in the daily upload app, reject unsafe paths and missing destination configuration, and stop on uncertain acknowledgements; distinguish landing from processing. See [upload acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-upload-custody.md). Align the contribution roadmap and optional Genie guidance with implemented data grains and remaining native gates.
+
+- Profile retained workbook records and post metadata as full-table snapshots; align incident guidance with coordinated recovery. Review the [monitor migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-observability-profiles.md) before applying.
+
+- Bind dashboard datasets to the deployed gold namespace, require explicit production runner identity, and stabilize deployment state; see the [target migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-bundle-target-context.md).
+
+Preserve partial TOP POSTS rows with typed nullable fields, replace empty rankings
+and remove stale silver rows only within the selected report date. Retain source
+stages for recovery; refuse incompatible schemas and ambiguous keys. Gold retains
+engagement-only rows and unknown counts without residual estimates or zero filling.
+Native migration and coordinated acquisition/recovery remain required.
+
 All notable changes to this repository will be documented in this file.
 
 Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when changes are merged; use `Unreleased` only if you later adopt a formal release workflow.
+
+## [2026-12-04]
+
+### Fixed
+- Route managed ingestion through one queued coordinator with a durable unfinished-run hold; refuse configuration fallbacks and propagate uncertain metadata patch writes/moves. Triggers default to paused and retries are disabled pending native acceptance. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-coordinated-writer.md).
+- Separate dashboard profile totals from ranked-post observations; correct filtered aggregates, peak rates, metadata visibility/text rendering and publication filter scope. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-dashboard-grain.md).
+- Preserve follower-only profile dates and complete observed-date dimension coverage; keep unverified UTC/SGT projections null with an explicit status. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-gold-date-time-semantics.md).
+- Refuse missing configured posts, patch or details sources before enrichment publication; retain explicit empty-source support. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-metadata-source-availability.md).
+- Stop post enrichment on missing or invalid source/destination widgets instead of silently selecting default tables.
+- Preserve partial DISCOVERY members-reached observations with explicit nullable bigint writes; reject ambiguous sheets and incompatible targets before dispatch. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-discovery-counts.md).
+- Seed post identities from both ranking blocks of the current workbook before confirming its archive move; remove retained-stage metadata scans and require the configured posts-table destination.
+- Use Python 3.10-compatible f-strings in the configured daily notebook; actual notebook integration tests now run on Python 3.11 CI.
+- Preserve known daily totals/follower counts on partial exports with explicit bigint schemas; refuse ambiguous targets and stop routing after possible writes. [Migration and recovery](databricks_linkedin_analytics/docs/migrations/2026-12-04-daily-count-writer.md).
+- Preserve multiple legacy category Highlights windows without rejecting valid workbooks or inventing a global analytics date; existing inferred dates require candidate-table replay and review. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-source-snapshots.md).
+- Use exact source URLs for gold post identities, preserving distinct observations even when canonical metadata links match; retain unknown publication dates.
+- Reuse existing pipeline post/patch metadata without public-page fetches; preserve missing values, retain patch-only posts, avoid replay appends and refuse conflicting metadata. [Compatibility and acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-pipeline-post-metadata.md).
+
+## [2026-12-03]
+
+### Fixed
+- Capture and key post workbooks by profile/bytes, retain first-commit snapshots on sequential replay, preserve unknown analytics dates, and use explicit Spark types. Refuse unmigrated targets and stop routing after uncertain writes/moves; add real local Delta tests. [Migration and limits](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-source-snapshots.md).
+- Preserve post metric rows, repeated labels and missing values in versioned JSON; reject ambiguous identity fields and unsupported populated sections before writes. See the [payload compatibility note](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-metrics-json.md). Existing rows are not rewritten.
+- Preserve final daily rows and missing engagement/follower metrics; explicitly validate dates and footer labels before table writes. Add synthetic XLSX and notebook-helper parity regressions. No live migration.
+
+### Documentation
+- Align the source contract with the tutorial review, correct the production-readiness claim, document volume-name differences and prioritise snapshot, coverage and crash-recovery acceptance gaps. No live pipeline or schema change.
 
 ## [2026-08-27]
 

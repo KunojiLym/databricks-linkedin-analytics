@@ -1,8 +1,16 @@
-# Personal LinkedIn Analytics on Databricks: An Example of a Production-Ready Data Product
+# Personal LinkedIn Analytics on Databricks: A Reference Data Pipeline
 
 A compact, code-first reference implementation of a LinkedIn analytics medallion pipeline for Databricks. The documentation is intentionally high-level — the notebooks, SQL, and YAML resource files are the authoritative source of implementation details.
 
 This repo contains a Databricks asset bundle (`databricks_linkedin_analytics/`) with notebooks for ingestion, transformation, and modeling plus resource manifests for jobs, pipelines, and dashboards.
+
+## Review status — 3 December 2026
+
+This is a learning/reference implementation, not an accepted production deployment.
+The updated tutorial source contract exposes remaining snapshot, coverage and
+retry-recovery gaps. Read [data sources and contracts](databricks_linkedin_analytics/docs/data_sources.md)
+and the [prioritised follow-up](databricks_linkedin_analytics/docs/TODO.md) before
+running against valuable data. The current fix preserves dated engagement/follower rows instead of deleting the last row or dropping missing metrics. It does not deploy or rewrite live tables.
 
 ## Quick navigation
 - Docs index (recommended starting point): `databricks_linkedin_analytics/docs/README.md`
