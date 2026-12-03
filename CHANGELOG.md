@@ -7,6 +7,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-04]
 
 ### Fixed
+- Use Python 3.10-compatible f-strings in the configured daily notebook; actual notebook integration tests now run on Python 3.11 CI.
 - Preserve known daily totals/follower counts on partial exports with explicit bigint schemas; refuse ambiguous targets and stop routing after possible writes. [Migration and recovery](databricks_linkedin_analytics/docs/migrations/2026-12-04-daily-count-writer.md).
 - Preserve multiple legacy category Highlights windows without rejecting valid workbooks or inventing a global analytics date; existing inferred dates require candidate-table replay and review. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-03-post-source-snapshots.md).
 - Keep gold post report labels non-null when canonical metadata or publication dates are missing; use the source URL fallback and configured posts table.
