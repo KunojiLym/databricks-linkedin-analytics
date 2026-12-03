@@ -104,8 +104,9 @@ writers and unpause them as a shortcut.
 
 Actual local Delta cases cover held-run rejection, lost claim acknowledgement,
 stale revision refusal, wrong owner/schema/state, notebook action dispatch, typed
-patches and uncertain writes/moves. Topology tests inspect the exported DAG and
-execute active configuration failure blocks. The notebook dispatch test adapts
+patches and uncertain writes/moves. Topology tests inspect the exported DAG, check literal widget and SQL-marker
+bindings, and execute active configuration failure blocks. The post-ingest patch
+table name is explicitly supplied and validated before its SQL cell executes. The notebook dispatch test adapts
 only the known spark_catalog prefix because OSS Delta forName accepts two-part
 names; Unity Catalog resolution remains a native acceptance gate.
 

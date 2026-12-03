@@ -81,6 +81,7 @@ resources:
             BRONZE_IMPRESSIONS_TABLE: ${var.bronze_staging_impressions_prefix}
             BRONZE_POSTS_TABLE: ${var.bronze_post_metadata_table}
             BRONZE_POST_DETAILS_TABLE: ${var.bronze_post_metrics_table}
+            BRONZE_POST_PATCH_TABLE: ${var.bronze_post_patch_table}
           notebook_path: ../src/linkedin_analytics_jobs/1. bronze ingestion/bronze post ingest.ipynb
           source: WORKSPACE
         depends_on:

@@ -112,3 +112,22 @@ def test_patch_notebook_uses_the_typed_writer():
     notebook=json.loads(path.read_text(encoding='utf-8'))
     module=(BASE/'src/linkedin_analytics_jobs/utils/post_patch.py').read_text(encoding='utf-8')
     assert any(module in ''.join(cell.get('source',[])) for cell in notebook['cells'])
+
+
+def test_every_notebook_parameter_marker_has_a_task_binding():
+    for task in JOBS[CENTRAL]['tasks']:
+        if 'notebook_task' not in task:
+            continue
+        config = task['notebook_task']
+        notebook = json.loads((BASE/'resources'/config['notebook_path']).read_text(encoding='utf-8'))
+        required = set()
+        for cell in notebook['cells']:
+            if cell['cell_type'] != 'code':
+                continue
+            source = ''.join(cell.get('source', []))
+            if source.lstrip().startswith('%sql'):
+                required.update(re.findall(r'(?<!:):([A-Z][A-Z0-9_]*)\b', source))
+            else:
+                required.update(re.findall(r'(?:get_valid_parameter|widgets\.get)\([\"\']([A-Z][A-Z0-9_]*)[\"\']\)', source))
+        missing = required - config['base_parameters'].keys()
+        assert not missing, (task['task_key'], sorted(missing))
