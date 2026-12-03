@@ -39,6 +39,8 @@ def notebook_namespace(name, spark, table, kind, frame):
             exec(compile(cell, str(UTIL), 'exec'), ns)
     ingest = next(c for c in cells if '# 3. execute the ingestion' in c and 'followers_df' in c)
     tree = ast.parse(ingest)
+    marker = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'mark_commit_attempted')
+    exec(compile(ast.Module(body=[marker], type_ignores=[]), name, 'exec'), ns)
     block = next(n for n in ast.walk(tree) if isinstance(n, ast.If)
                  and ast.unparse(n.test) == 'not '+kind+'_df.empty')
     return ns, compile(ast.Module(body=[block], type_ignores=[]), name, 'exec')
@@ -129,5 +131,30 @@ def test_existing_midnight_timestamp_keys_remain_compatible(spark):
         finally:
             spark.conf.set('spark.sql.session.timeZone', 'UTC')
         assert spark.table(table).orderBy('date').collect() == rows
+    finally:
+        spark.sql('DROP TABLE IF EXISTS '+table)
+
+
+def test_commit_marker_runs_only_after_validation(spark):
+    spec = importlib.util.spec_from_file_location('daily_write_dispatch_tested', UTIL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    table = 'daily_dispatch_' + uuid.uuid4().hex
+    dispatch = []
+    try:
+        invalid = input_frame('totals')
+        invalid['impressions'] = 'not a count'
+        with pytest.raises(ValueError):
+            module.write_daily_counts(spark, table, invalid, 'totals', before_write=lambda:dispatch.append('create'))
+        assert dispatch == [] and not spark.catalog.tableExists(table)
+        module.write_daily_counts(spark, table, input_frame('totals'), 'totals', before_write=lambda:dispatch.append('create'))
+        assert dispatch == ['create']
+        before = spark.table(table).orderBy('date').collect()
+        with pytest.raises(ValueError):
+            module.write_daily_counts(spark, table, invalid, 'totals', before_write=lambda:dispatch.append('merge'))
+        assert dispatch == ['create']
+        assert spark.table(table).orderBy('date').collect() == before
+        module.write_daily_counts(spark, table, input_frame('totals', True), 'totals', before_write=lambda:dispatch.append('merge'))
+        assert dispatch == ['create','merge']
     finally:
         spark.sql('DROP TABLE IF EXISTS '+table)

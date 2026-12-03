@@ -53,8 +53,8 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Install local Delta test runtime
-        run: python -m pip install pytest==9.0.2 pyspark==3.5.7 delta-spark==3.3.2
-      - name: Test post snapshot replay and migration refusals
+        run: python -m pip install pytest==9.0.2 pyspark==3.5.7 delta-spark==3.3.2 pandas==2.3.3 openpyxl==3.1.5
+      - name: Test workbook integrity and migration refusals
         run: python -m pytest -q databricks_linkedin_analytics/tests/integration
 
   deploy_dev:

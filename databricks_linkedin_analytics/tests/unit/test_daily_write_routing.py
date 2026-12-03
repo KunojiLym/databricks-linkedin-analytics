@@ -16,7 +16,7 @@ spec.loader.exec_module(parser)
 
 
 @pytest.mark.parametrize('name', ['bronze daily ingest.ipynb', 'bronze historical ingest.ipynb'])
-@pytest.mark.parametrize('outcome', ['success', 'parse_failure', 'write_failure', 'move_false', 'move_raises'])
+@pytest.mark.parametrize('outcome', ['success', 'parse_failure', 'validation_failure', 'write_failure', 'move_false', 'move_raises'])
 def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch, name, outcome):
     workbook = tmp_path/'source.xlsx'
     with pd.ExcelWriter(workbook, engine='openpyxl') as writer:
@@ -43,7 +43,9 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
         def write(self): return self
         def format(self, value): return self
         def saveAsTable(self, table): writes.append(table)
-    def counts(spark, table, data, kind):
+    def counts(spark, table, data, kind, *, before_write):
+        if outcome == 'validation_failure': raise ValueError('invalid count before dispatch')
+        before_write()
         writes.append(table)
         assert data.shape[0] == 1
         assert pd.isna(data['engagements' if kind == 'totals' else 'new_followers'].iloc[0])
@@ -64,13 +66,15 @@ def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch
               table_count_in_bronze_schema=0, tables_to_create=0,
               dbutils=SimpleNamespace(fs=SimpleNamespace(mv=move)),
               **{'bronze_'+k+'_table':k for k in ['totals','followers','discovery','impressions','engagements']})
+    marker = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'mark_commit_attempted')
+    exec(compile(ast.Module(body=[marker],type_ignores=[]),str(nbpath),'exec'),ns)
     code=compile(ast.Module(body=[block],type_ignores=[]),str(nbpath),'exec')
-    if outcome in ('write_failure','move_false','move_raises'):
+    if outcome in ('write_failure','move_false','move_raises') or (outcome=='validation_failure' and 'daily' in name):
         with pytest.raises(RuntimeError,match='needs reconciliation'): exec(code,ns)
         assert all(dst != 'errors/source.xlsx' for _,dst in moves)
-        assert moves == ([] if outcome=='write_failure' else [(str(workbook),'processed/source.xlsx')])
+        assert moves == ([] if outcome in ('write_failure','validation_failure') else [(str(workbook),'processed/source.xlsx')])
     else:
         exec(code,ns)
-        assert moves == [(str(workbook),('errors' if outcome=='parse_failure' else 'processed')+'/source.xlsx')]
-        if outcome=='parse_failure': assert not writes
+        assert moves == [(str(workbook),('errors' if outcome in ('parse_failure','validation_failure') else 'processed')+'/source.xlsx')]
+        if outcome in ('parse_failure','validation_failure'): assert not writes
     assert workbook.exists()

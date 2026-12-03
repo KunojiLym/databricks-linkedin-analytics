@@ -51,8 +51,10 @@ wins; no source-version ordering or simultaneous-writer guarantee is claimed.
 After any write may have begun, a later failure stops the notebook with the input
 left in place for reconciliation. The handler does not relabel that input as an
 untouched parse failure in errors. A false or lost processed-move result also
-stops; inspect both paths and every destination before retrying. Pre-write parse
-errors still follow the existing errors-folder route.
+stops; inspect both paths and every destination before retrying. Count validation runs before the write marker is set. If no earlier output was
+attempted, parse/count validation errors follow the existing errors-folder route.
+If a prior output may already have committed (for example DISCOVERY before totals),
+the same validation failure retains the input for whole-file reconciliation.
 
 This is conservative failure handling, not an atomic transaction across tables
 and files. DISCOVERY and TOP POSTS still have independent writes and older

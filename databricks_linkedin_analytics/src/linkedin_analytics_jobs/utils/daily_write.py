@@ -71,7 +71,7 @@ def daily_count_frame(spark, frame, kind, schema=None):
     return spark.createDataFrame(rows, schema=schema)
 
 
-def write_daily_counts(spark, table, frame, kind):
+def write_daily_counts(spark, table, frame, kind, *, before_write=None):
     """Coalesce unknown counts; apply explicit zero and downward revisions.
 
     This is a current-value projection, not raw observation history. Row-level
@@ -81,7 +81,10 @@ def write_daily_counts(spark, table, frame, kind):
     from delta.tables import DeltaTable
 
     if not spark.catalog.tableExists(table):
-        daily_count_frame(spark, frame, kind).write.format('delta').saveAsTable(table)
+        source = daily_count_frame(spark, frame, kind)
+        if before_write is not None:
+            before_write()
+        source.write.format('delta').saveAsTable(table)
         return
     target = DeltaTable.forName(spark, table)
     existing = target.toDF()
@@ -94,6 +97,9 @@ def write_daily_counts(spark, table, frame, kind):
     updates = {c: 'coalesce(s.' + c + ', t.' + c + ')' for c in metrics}
     updates.update({c: 's.' + c for c in DAILY_PROVENANCE})
     supplied = ' OR '.join('s.' + c + ' IS NOT NULL' for c in metrics)
-    target.alias('t').merge(source.alias('s'), 't.date = s.date').whenMatchedUpdate(
+    operation = target.alias('t').merge(source.alias('s'), 't.date = s.date').whenMatchedUpdate(
         condition=supplied, set=updates
-    ).whenNotMatchedInsertAll().execute()
+    ).whenNotMatchedInsertAll()
+    if before_write is not None:
+        before_write()
+    operation.execute()
