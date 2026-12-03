@@ -2,6 +2,8 @@
 
 ## 2026-12-04 — Ranked-post projections
 
+- Profile retained workbook records and post metadata as full-table snapshots; align incident guidance with coordinated recovery. Review the [monitor migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-observability-profiles.md) before applying.
+
 - Bind dashboard datasets to the deployed gold namespace, require explicit production runner identity, and stabilize deployment state; see the [target migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-bundle-target-context.md).
 
 Preserve partial TOP POSTS rows with typed nullable fields, replace empty rankings

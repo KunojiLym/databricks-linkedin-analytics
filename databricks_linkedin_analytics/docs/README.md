@@ -68,3 +68,5 @@ Thank you for keeping documentation focused and code-centric.
 See the [metadata source availability gate](migrations/2026-12-04-metadata-source-availability.md) before initializing or restoring enrichment sources.
 
 - [Bundle target migration](migrations/2026-12-04-bundle-target-context.md) — deployment state, explicit production identity, and dashboard namespace changes; review before deploying.
+
+- [Observability profile migration](migrations/2026-12-04-observability-profiles.md) — full-table coverage, existing monitor history and native delivery/refresh checks.
