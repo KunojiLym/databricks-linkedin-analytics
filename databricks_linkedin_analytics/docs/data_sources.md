@@ -5,7 +5,7 @@ Maps to the following posts in [Build Your Own LinkedIn Analytics](https://www.y
 - [Part 3: Creating the Data Architecture](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-3-creating-the-data-architecture/)
 
 ## Overview
-This project ingests LinkedIn profile and content metrics exported as Excel/CSV files and optionally via LinkedIn APIs where available. The repository includes example notebooks and configuration for both daily and historical ingestion.
+This project ingests LinkedIn profile and content metrics exported as Excel/CSV files downloaded manually from LinkedIn. API acquisition is not implemented; an approved API integration would need its own eligibility, consent and permission checks. The repository includes example notebooks and configuration for both daily and historical ingestion.
 
 ## Relevant files
 - Ingestion POC: `src/linkedin_analytics_jobs/0. poc/linkedin_pipeline_poc.ipynb`
@@ -18,7 +18,7 @@ This project ingests LinkedIn profile and content metrics exported as Excel/CSV 
 
 ### Daily and historical content exports
 
-Both formats use the same sheets (`DISCOVERY`, `ENGAGEMENT`, `FOLLOWERS`, `TOP POSTS`):
+The parsers consume `DISCOVERY`, `ENGAGEMENT`, `FOLLOWERS` and `TOP POSTS`. This is not an exhaustive workbook inventory: historical exports also contain `DEMOGRAPHICS`. Names and layouts are versioned source observations, not a permanent LinkedIn schema.
 
 | Format | Filename pattern | Profile name in filename |
 |--------|------------------|--------------------------|
@@ -36,7 +36,7 @@ Configure `linkedin_profile_name` in bundle variable overrides to your LinkedIn 
 | **Current** | `SinglePostAnalytics_{Profile}_{post_id}.xlsx` | `Post analytics` (performance key/values + demographics table) |
 | **Legacy** | `PostAnalytics_{ProfileNoSpaces}_{post_id}.xlsx` | `PERFORMANCE`, `TOP DEMOGRAPHICS` |
 
-**Caveat (new post format):** LinkedIn no longer includes a `... Highlights {start} to {end}` analytics date range. For `SinglePostAnalytics` files, `analytics_date` in `bronze.linkedin.post_details` is set to the **ingestion run date** (UTC). This approximates the snapshot day at ingest time; re-ingesting the same file on a later day creates a new `(post_url, analytics_date)` row. File modification and upload timestamps are not reliable on Databricks volumes.
+**Caveat (new post format):** LinkedIn no longer includes a `... Highlights {start} to {end}` analytics date range. For `SinglePostAnalytics` files, `analytics_date` in `bronze.linkedin.post_details` is set to the **ingestion run date** (UTC). This is processing time, not evidence of acquisition time. Re-ingesting the same file on a later day creates a new `(post_url, analytics_date)` row: a known replay-integrity gap, not a new source observation. File modification and upload timestamps are not reliable on Databricks volumes.
 
 ## Sample shapes and notes
 - Profile daily totals: expected numeric columns for impressions, engagements, followers
@@ -62,3 +62,29 @@ Configure `linkedin_profile_name` in bundle variable overrides to your LinkedIn 
 ## Reference
 - Ingest notebooks: `src/linkedin_analytics_jobs/1. bronze ingestion/`
 - Variable definitions: `resources/variables.yml`
+
+
+## Revised contract and implementation gaps — 3 December 2026
+
+- Retain original bytes and an acquisition manifest: checksum, profile/post
+  identity, export selection, acquisition time and source version. An ingestion
+  timestamp cannot reconstruct a missing acquisition timestamp.
+- Keep account/day, post/day and cumulative snapshot grains distinct. Ranked
+  exports are partial observations; absence is unknown, not zero. Do not add
+  overlapping rankings or mix lifetime totals with selected-window events.
+- Preserve revisions and verify post URL aliases. A completed day may change;
+  follower gains alone do not establish net follower history or unfollows.
+- Treat `processed`/`errors` as operational folders. Durable input/run/output
+  records and reconciliation are still needed for failures between table writes
+  and file movement. A folder move is not an atomic multi-table commit.
+- The tutorial uses `content_historical`; this bundle's historical-volume default
+  is `historical_daily`. Inspect `resources/variables.yml` and explicitly map the
+  intended existing volume. Do not rename a live volume to follow an article.
+- Use the workspace's supported managed storage, inspect parent and volume
+  privileges, and retain independent input copies. Free Edition availability,
+  quotas and storage options are not production guarantees.
+
+These are acceptance requirements, not implemented guarantees. Bronze ingestion
+still overwrites staging tables and moves files independently; silver notebook
+zero-filling needs source-coverage validation. See [the prioritised backlog](TODO.md).
+No fresh export, API integration or live Databricks run was exercised by this review.

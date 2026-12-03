@@ -4,6 +4,11 @@ All notable changes to this repository will be documented in this file.
 
 Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when changes are merged; use `Unreleased` only if you later adopt a formal release workflow.
 
+## [2026-12-03]
+
+### Documentation
+- Align the source contract with the tutorial review, correct the production-readiness claim, document volume-name differences and prioritise snapshot, coverage and crash-recovery acceptance gaps. No live pipeline or schema change.
+
 ## [2026-08-27]
 
 ### Fixed

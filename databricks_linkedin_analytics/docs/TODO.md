@@ -7,6 +7,11 @@ How to use this file
 - When a PR completes a task, mark the checkbox and add a short changelog entry in `CHANGELOG.md`.
 
 High priority
+- [ ] P1: Persist acquisition manifests and immutable input versions; distinguish source snapshots from ingestion-run timestamps. See [data contract](data_sources.md).
+- [ ] P1: Make ingestion retries reconcile durable input/run/output state across table commits and file moves; rehearse lost replies, partial writes and repeat ingestion without duplicate observations.
+- [ ] P1: Remove unconditional missing-to-zero assumptions unless coverage is established; test truncated rankings, overlapping extracts, revisions and cumulative-versus-daily grains.
+- [ ] P2: Verify post aliases, timezone boundaries and follower-history assumptions using synthetic fixtures plus an explicitly acquired current export.
+- [ ] P2: Reconcile tutorial volume names with bundle variables and verify least-privilege managed-storage setup in an isolated workspace before rollout.
 - [x] Integrate Unit Testing and Bundle Validation into CI/CD. (Implemented: `.github/workflows/ci_cd_bundle.yml`)
 
 Medium priority
