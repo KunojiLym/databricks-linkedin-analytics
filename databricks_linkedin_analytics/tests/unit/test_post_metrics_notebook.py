@@ -1,0 +1,101 @@
+"""Execute the real post-details cell with real XLSX input and fake external sinks."""
+import json
+from pathlib import Path
+import sys
+import types
+
+import pandas as pd
+import pytest
+
+NOTEBOOK = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs/1. bronze ingestion/bronze post ingest.ipynb'
+
+
+@pytest.mark.parametrize(('layout', 'case'), [('legacy', 'valid'), ('single', 'valid'),
+    ('single', 'no_demographics'), ('legacy', 'duplicate_identity'), ('single', 'duplicate_identity'),
+    ('legacy', 'extra_columns'), ('single', 'extra_columns'), ('single', 'malformed_demographics')])
+def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path, monkeypatch, layout, case):
+    workbook = tmp_path / 'post.xlsx'
+    rows = [
+        ['Post URL', 'https://www.linkedin.com/posts/synthetic'],
+        ['Post Date', '2025-10-01'], ['Post Publish Time', '12:00:00'],
+        ['Post Highlights 2025-10-01 to 2025-10-02', None],
+        ['Impressions', 120], ['Reactions', None],
+        ['Repeated metric', 3], ['Repeated metric', 4],
+        ["Reader's note", 'A "quoted" value'],
+    ]
+    demographic = [['Industry', 'Technology', None], ['Industry', 'Education', 0.25]]
+    if case == 'duplicate_identity': rows.append(['Post URL', 'https://www.linkedin.com/posts/other'])
+    with pd.ExcelWriter(workbook, engine='openpyxl') as writer:
+        if layout == 'legacy':
+            raw_rows = [r + ['unsupported'] for r in rows] if case == 'extra_columns' else rows
+            pd.DataFrame(raw_rows).to_excel(writer, sheet_name='PERFORMANCE', header=False, index=False)
+            pd.DataFrame(demographic, columns=['Category', 'Value', '%']).to_excel(writer, sheet_name='TOP DEMOGRAPHICS', index=False)
+        else:
+            all_rows = [r + [None] for r in rows] + [['Post viewer demographics', None, None],
+                        ['Wrong heading' if case == 'malformed_demographics' else 'Category', 'Value', '%'], *demographic]
+            if case == 'no_demographics': all_rows = [r + [None] for r in rows]
+            if case == 'extra_columns': all_rows = [r + ['unsupported'] for r in all_rows]
+            pd.DataFrame(all_rows).to_excel(writer, sheet_name='Post analytics', header=False, index=False)
+
+    # Resolve only the synthetic volume path to this real workbook.
+    filename = 'SinglePostAnalytics_Test_123.xlsx'
+    volume_path = '/Volumes/landing/linkedin/posts/pending/' + filename
+    real_excel, real_read = pd.ExcelFile, pd.read_excel
+    class Excel(real_excel):
+        def __init__(self, path, *args, **kw):
+            assert path in (volume_path, workbook)
+            super().__init__(workbook, *args, **kw)
+    def read(path, *args, **kw):
+        assert path == volume_path
+        return real_read(workbook, *args, **kw)
+    monkeypatch.setattr(pd, 'ExcelFile', Excel)
+    monkeypatch.setattr(pd, 'read_excel', read)
+    sql_module = types.ModuleType('pyspark.sql')
+    sql_module.Row = lambda **values: values
+    monkeypatch.setitem(sys.modules, 'pyspark.sql', sql_module)
+    delta_module = types.ModuleType('delta.tables')
+    delta_module.DeltaTable = object
+    monkeypatch.setitem(sys.modules, 'delta.tables', delta_module)
+    records, moves, fetches = [], [], []
+    class Frame:
+        @property
+        def write(self): return self
+        def format(self, name):
+            assert name == 'delta'
+            return self
+        def saveAsTable(self, name): assert name == 'bronze.linkedin.post_details'
+    def create_frame(values, *args, **kwargs):
+        records.extend(values)
+        return Frame()
+    namespace = dict(
+        LANDING_CATALOG='landing', LANDING_SCHEMA='linkedin', LANDING_POSTS_VOLUME='posts',
+        PENDING_FOLDER='pending', PROCESSED_FOLDER='processed', ERRORS_FOLDER='errors',
+        BRONZE_CATALOG='bronze', BRONZE_SCHEMA='linkedin', BRONZE_POST_DETAILS_TABLE='post_details',
+        LINKEDIN_PROFILE_NAME='Test', match_post_filename=lambda *a: (True, '123', layout),
+        dbutils=types.SimpleNamespace(fs=types.SimpleNamespace(
+            ls=lambda path: [types.SimpleNamespace(path=volume_path, modificationTime=1759363200000)],
+            mv=lambda a, b: moves.append((a, b)))),
+        spark=types.SimpleNamespace(catalog=types.SimpleNamespace(tableExists=lambda name: False), createDataFrame=create_frame),
+        get_html_content=lambda url: fetches.append(url) or '<html></html>',
+        BeautifulSoup=lambda *a: types.SimpleNamespace(find=lambda tag: {'href': 'https://www.linkedin.com/posts/synthetic'}),
+    )
+    cells = [''.join(c['source']) for c in json.loads(NOTEBOOK.read_text(encoding='utf-8'))['cells'] if c['cell_type'] == 'code']
+    for cell in cells:
+        if cell.startswith('# Embedded post metric serialization'):
+            assert cell.endswith((NOTEBOOK.parent.parent/'utils/post_metrics.py').read_text(encoding='utf-8'))
+            exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
+    cell = next(c for c in cells if '# 2. execute the ingestion' in c and 'post_details_record' in c)
+    exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
+    if case not in ('valid', 'no_demographics'):
+        assert records == [] and fetches == []
+        assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/errors/' + filename)]
+        return
+    assert len(records) == 1
+    performance = json.loads(records[0]['performance_metrics'])
+    demographics = json.loads(records[0]['demographics_metrics'])
+    assert performance['version'] == demographics['version'] == 1
+    assert ['Reactions', None] in [r[:2] for r in performance['rows']]
+    assert [r[1] for r in performance['rows'] if r[0] == 'Repeated metric'] == [3, 4]
+    assert ["Reader's note", 'A "quoted" value'] in [r[:2] for r in performance['rows']]
+    assert demographics['rows'] == ([] if case == 'no_demographics' else demographic)
+    assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/processed/' + filename)]

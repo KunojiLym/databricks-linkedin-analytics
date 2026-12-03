@@ -39,6 +39,15 @@ Configure `linkedin_profile_name` in bundle variable overrides to your LinkedIn 
 **Caveat (new post format):** LinkedIn no longer includes a `... Highlights {start} to {end}` analytics date range. For `SinglePostAnalytics` files, `analytics_date` in `bronze.linkedin.post_details` is set to the **ingestion run date** (UTC). This is processing time, not evidence of acquisition time. Re-ingesting the same file on a later day creates a new `(post_url, analytics_date)` row: a known replay-integrity gap, not a new source observation. File modification and upload timestamps are not reliable on Databricks volumes.
 
 ## Sample shapes and notes
+
+New post `performance_metrics` and `demographics_metrics` values use a JSON
+object with `version: 1`, ordered `columns`, and ordered `rows` arrays. Missing
+cells become `null`; repeated metric labels and partially missing demographic
+rows remain present. Required post URL/date/time fields must each occur once.
+Unknown populated sections or extra columns refuse instead of being discarded.
+The [compatibility and validation note](migrations/2026-12-03-post-metrics-json.md)
+covers older Python-dictionary strings and the remaining replay limitation.
+
 - Profile daily totals: expected numeric columns for impressions, engagements, followers
 - Per-post metrics: post id, timestamp, impressions, likes, comments, shares
 
