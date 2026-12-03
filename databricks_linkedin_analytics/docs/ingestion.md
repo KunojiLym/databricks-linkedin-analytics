@@ -65,3 +65,5 @@ Post links, titles and text come from existing posts and patch tables. The job
 seeds new identities with missing enrichment fields, preserves existing records
 and refuses conflicting metadata before silver writes. It does not fetch public
 pages. See [behavior, compatibility and native acceptance](migrations/2026-12-04-pipeline-post-metadata.md).
+
+Daily and historical count writes preserve known values when incoming counts are missing. Existing incompatible schemas require the [count-writer migration](migrations/2026-12-04-daily-count-writer.md); uncertain writes/moves stop for reconciliation. This does not close TOP POSTS, DISCOVERY or whole-file recovery gaps.

@@ -1,0 +1,76 @@
+"""Execute notebook routing around real XLSX reads with controlled write outcomes."""
+import ast
+from datetime import datetime, timezone
+import importlib.util
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs'
+spec = importlib.util.spec_from_file_location('routing_daily_parser', ROOT/'utils/daily_metrics.py')
+parser = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(parser)
+
+
+@pytest.mark.parametrize('name', ['bronze daily ingest.ipynb', 'bronze historical ingest.ipynb'])
+@pytest.mark.parametrize('outcome', ['success', 'parse_failure', 'write_failure', 'move_false', 'move_raises'])
+def test_actual_notebook_routing_preserves_uncertain_input(tmp_path, monkeypatch, name, outcome):
+    workbook = tmp_path/'source.xlsx'
+    with pd.ExcelWriter(workbook, engine='openpyxl') as writer:
+        pd.DataFrame({'Date': [datetime(2025, 10, 1)], 'Impressions': [12], 'Engagements': [None]}).to_excel(
+            writer, sheet_name='ENGAGEMENT', index=False)
+        pd.DataFrame({'Date': [datetime(2025, 10, 1)], 'New followers': [None]}).to_excel(
+            writer, sheet_name='FOLLOWERS', startrow=2, index=False)
+        pd.DataFrame({'Overall Performance': ['Members reached'], 'Value': [20]}).to_excel(
+            writer, sheet_name='DISCOVERY', index=False)
+        pd.DataFrame(columns=['Post URL', 'Post publish date', 'Engagements', 'Separator',
+                              'Post URL.1', 'Post publish date.1', 'Impressions']).to_excel(
+            writer, sheet_name='TOP POSTS', startrow=2, index=False)
+    nbpath = ROOT/'1. bronze ingestion'/name
+    cells = [''.join(c['source']) for c in json.loads(nbpath.read_text(encoding='utf-8'))['cells'] if c['cell_type']=='code']
+    source = next(c for c in cells if '# 3. execute the ingestion' in c and 'followers_df' in c)
+    assert 'sheet_name="ENGAGEMENT", dtype=object' in source
+    assert 'sheet_name="FOLLOWERS", skiprows=2, dtype=object' in source
+    tree = ast.parse(source)
+    block = next(n for n in ast.walk(tree) if isinstance(n, ast.Try) and
+                 any(isinstance(h.body[0], ast.If) and ast.unparse(h.body[0].test)=='commit_attempted' for h in n.handlers))
+    writes, moves = [], []
+    class Frame:
+        @property
+        def write(self): return self
+        def format(self, value): return self
+        def saveAsTable(self, table): writes.append(table)
+    def counts(spark, table, data, kind):
+        writes.append(table)
+        assert data.shape[0] == 1
+        assert pd.isna(data['engagements' if kind == 'totals' else 'new_followers'].iloc[0])
+        if outcome == 'write_failure' and kind == 'followers': raise OSError('lost commit reply')
+    def move(src, dst):
+        moves.append((src, dst))
+        if outcome == 'move_raises': raise OSError('lost move reply')
+        return outcome != 'move_false'
+    if outcome == 'parse_failure':
+        def invalid(*args, **kwargs): raise ValueError('unreadable workbook')
+        monkeypatch.setattr(pd, 'read_excel', invalid)
+    ns = dict(pd=pd, spark=SimpleNamespace(catalog=SimpleNamespace(tableExists=lambda t:False),
+              createDataFrame=lambda data:Frame()), write_daily_counts=counts,
+              parse_daily_metrics=parser.parse_daily_metrics, commit_attempted=False,
+              pending_path=str(workbook), processed_path='processed/source.xlsx', errors_path='errors/source.xlsx',
+              filename='source.xlsx', ingestion_timestamp=datetime.now(timezone.utc), file_timestamp=datetime.now(timezone.utc),
+              analytics_date=datetime(2025,10,1).date(), analytics_date_str='2025-10-01', dates_processed=[],
+              table_count_in_bronze_schema=0, tables_to_create=0,
+              dbutils=SimpleNamespace(fs=SimpleNamespace(mv=move)),
+              **{'bronze_'+k+'_table':k for k in ['totals','followers','discovery','impressions','engagements']})
+    code=compile(ast.Module(body=[block],type_ignores=[]),str(nbpath),'exec')
+    if outcome in ('write_failure','move_false','move_raises'):
+        with pytest.raises(RuntimeError,match='needs reconciliation'): exec(code,ns)
+        assert all(dst != 'errors/source.xlsx' for _,dst in moves)
+        assert moves == ([] if outcome=='write_failure' else [(str(workbook),'processed/source.xlsx')])
+    else:
+        exec(code,ns)
+        assert moves == [(str(workbook),('errors' if outcome=='parse_failure' else 'processed')+'/source.xlsx')]
+        if outcome=='parse_failure': assert not writes
+    assert workbook.exists()

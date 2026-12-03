@@ -36,7 +36,7 @@ Configure `linkedin_profile_name` in bundle variable overrides to your LinkedIn 
 | **Current** | `SinglePostAnalytics_{Profile}_{post_id}.xlsx` | `Post analytics` (performance key/values + demographics table) |
 | **Legacy** | `PostAnalytics_{ProfileNoSpaces}_{post_id}.xlsx` | `PERFORMANCE`, `TOP DEMOGRAPHICS` |
 
-**Post snapshot identity:** In the supported `SinglePostAnalytics` layout, `analytics_date` stays null because processing/upload times do not establish the missing source report-as-of date. The notebook captures one workbook buffer and uses a versioned profile-plus-byte-checksum key. Sequential replay retains the first committed row; changed bytes create another source payload. Existing tables require the [reviewed migration](migrations/2026-12-03-post-source-snapshots.md). This is not a distributed exactly-once or acquisition-time guarantee.
+**Post snapshot identity:** In both supported post layouts, `analytics_date` stays null. Processing/upload times and category-specific Highlights windows do not establish an overall metrics as-of date. The notebook captures one workbook buffer and uses a versioned profile-plus-byte-checksum key. Sequential replay retains the first committed row; changed bytes create another source payload. Existing tables require the [reviewed migration](migrations/2026-12-03-post-source-snapshots.md). This is not a distributed exactly-once or acquisition-time guarantee.
 
 ## Sample shapes and notes
 
@@ -121,3 +121,5 @@ Post links, titles and text come from existing posts and patch tables. The job
 seeds new identities with missing enrichment fields, preserves existing records
 and refuses conflicting metadata before silver writes. It does not fetch public
 pages. See [behavior, compatibility and native acceptance](migrations/2026-12-04-pipeline-post-metadata.md).
+
+**Daily count updates:** missing input preserves known totals/follower counts; explicit values revise them. Typed schemas and invalid-target refusals replace inference. These are current-value projections with row-level provenance, not complete source history. See the [migration and recovery contract](migrations/2026-12-04-daily-count-writer.md).
