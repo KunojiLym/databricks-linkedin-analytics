@@ -41,3 +41,16 @@ no configured job points to it. Do not use it as an accepted replacement pipelin
 Implementation: [shared helper](../../src/linkedin_analytics_jobs/utils/pipeline_posts.py),
 [bronze notebook](../../src/linkedin_analytics_jobs/1.%20bronze%20ingestion/bronze%20post%20ingest.ipynb),
 [silver notebook](../../src/linkedin_analytics_jobs/2.%20silver%20transformation/silver%20post%20enrichment.ipynb).
+
+## Gold report compatibility
+
+The existing `post_id` report label now falls back to the source post URL when a
+canonical link is absent or has no recognized slug. Missing publication dates
+use an explicit `unknown-date` prefix. Known date/slug labels retain their format;
+new posts remain distinguishable without enrichment. The posts join uses the
+configured silver catalog/schema/table.
+
+This field is a display label, not an immutable entity key: it can change when
+metadata is corrected, and known slugs are not guaranteed globally unique. Check
+dashboard grouping and saved filters during native acceptance; source URL is the
+query join/partition identity. Durable cross-alias identity remains separate work.

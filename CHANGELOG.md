@@ -7,6 +7,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-04]
 
 ### Fixed
+- Keep gold post report labels non-null when canonical metadata or publication dates are missing; use the source URL fallback and configured posts table.
 - Reuse existing pipeline post/patch metadata without public-page fetches; preserve missing values, retain patch-only posts, avoid replay appends and refuse conflicting metadata. [Compatibility and acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-pipeline-post-metadata.md).
 
 ## [2026-12-03]

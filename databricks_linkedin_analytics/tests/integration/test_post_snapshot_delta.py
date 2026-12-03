@@ -265,3 +265,36 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
     finally:
         for name in (impressions, silver):
             spark.sql(f'DROP TABLE IF EXISTS {name}')
+
+
+def test_gold_post_labels_remain_distinct_with_missing_or_unrecognized_metadata(spark):
+    from datetime import date
+    sql_path = path.parent.parent / '3. gold modelling/pipeline_gold_create/create_fct_daily_profile_stats_table.sql'
+    query = sql_path.read_text(encoding='utf-8').split(' AS', 1)[1]
+    names = {key: 'gold_test_' + uuid.uuid4().hex for key in ('impressions', 'engagements', 'posts', 'totals')}
+    try:
+        urls = ['https://www.linkedin.com/feed/update/urn:li:activity:' + str(i) for i in range(1, 6)]
+        spark.createDataFrame([(url, None if i == 0 else date(2025, 10, 1), i + 1, date(2025, 10, 2))
+                               for i, url in enumerate(urls)],
+                              'post_url string, post_publish_date date, impressions bigint, analytics_date date').createOrReplaceTempView(names['impressions'])
+        spark.createDataFrame([], 'post_url string, engagements bigint, analytics_date date').createOrReplaceTempView(names['engagements'])
+        spark.createDataFrame([(urls[0], None, None, None, None),
+                               (urls[1], 'https://www.linkedin.com/feed/update/urn:li:activity:2', None, None, None),
+                               (urls[2], 'https://www.linkedin.com/posts/profile_known-slug-activity-3', None, 'Known', 'Body')],
+                              'post_url string, link string, post_publish_timestamp timestamp, title string, content string').createOrReplaceTempView(names['posts'])
+        spark.createDataFrame([], 'date date, impressions bigint, engagements bigint').createOrReplaceTempView(names['totals'])
+        for variable, key in [('SILVER_IMPRESSIONS_TABLE', 'impressions'), ('SILVER_ENGAGEMENTS_TABLE', 'engagements'),
+                              ('SILVER_POSTS_TABLE', 'posts'), ('SILVER_TOTALS_TABLE', 'totals')]:
+            query = query.replace('${SILVER_CATALOG}.${SILVER_SCHEMA}.${' + variable + '}', names[key])
+        assert 'silver.linkedin.posts' not in query
+        rows = spark.sql(query).collect()
+        labels = [row.post_id for row in rows]
+        assert len(rows) == 5 and len(set(labels)) == 5
+        assert all(label and label.strip() for label in labels)
+        assert '2025-10-01: known-slug' in labels
+        assert 'unknown-date: ' + urls[0] in labels
+        assert '2025-10-01: ' + urls[1] in labels
+        assert '2025-10-01: ' + urls[3] in labels
+    finally:
+        for name in names.values():
+            spark.catalog.dropTempView(name)

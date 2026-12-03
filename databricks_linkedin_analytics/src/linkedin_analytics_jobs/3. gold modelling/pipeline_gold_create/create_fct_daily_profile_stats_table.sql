@@ -3,9 +3,9 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS ${GOLD_CATALOG}.${GOLD_SCHEMA}.${FCT_DAIL
 -- 1: select daily stats for individual posts
 SELECT
   concat(
-    i.post_publish_date, 
+    coalesce(cast(i.post_publish_date AS STRING), 'unknown-date'),
     ": ", 
-    regexp_extract(p.link, r'.*_(.*)-activity.*')
+    coalesce(nullif(regexp_extract(p.link, r'.*_(.*)-activity.*'), ''), i.post_url)
   ) AS post_id,
   i.post_publish_date,
   p.post_publish_timestamp,
@@ -26,7 +26,7 @@ FROM
   LEFT JOIN ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_ENGAGEMENTS_TABLE} e
     ON i.post_url = e.post_url
     AND i.analytics_date = e.analytics_date
-  LEFT JOIN silver.linkedin.posts p
+  LEFT JOIN ${SILVER_CATALOG}.${SILVER_SCHEMA}.${SILVER_POSTS_TABLE} p
     ON i.post_url = p.post_url
 WHERE i.post_url != "others"
 
