@@ -42,3 +42,22 @@ as one report-date slice. NULLs and source URLs are preserved, stale observation
 for that date are removed, and staging remains for reconciliation. No residual
 estimate, zero grid or alias-based winner is created. The old combined consolidation
 notebook is retired and refuses execution. See the [migration gate](migrations/2026-12-04-ranked-post-projections.md).
+
+## Enrichment configuration and evidence
+
+The configured post-enrichment notebook requires all eight source/destination
+widgets. Missing or invalid values stop before any names are bound; there is no
+fallback to bronze.linkedin or silver.linkedin. Select reviewed candidate tables
+explicitly when validating a migration. Actual-cell tests cover every missing and
+invalid widget and preserve custom source/destination routing.
+
+Existing posts and reviewed patches supply links, titles and body text. Nonblank
+patch values take priority; patch-only identities and unknown body text survive.
+Conflicting values within one source or conflicting publication timestamps refuse.
+Exact source URLs remain distinct even when stored links match.
+
+The metadata MERGE updates matching identities and inserts new ones; it does not
+delete all unmatched target rows. Missing-source behavior, retractions, target
+schema/key reconciliation, source acquisition, coordinated writers and native
+acceptance still need explicit review. The article’s old ROW_NUMBER winner,
+title-to-body fallback and drop-after-consolidation examples are retired.

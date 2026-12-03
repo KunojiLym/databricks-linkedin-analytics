@@ -15,6 +15,7 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 ## [2026-12-04]
 
 ### Fixed
+- Stop post enrichment on missing or invalid source/destination widgets instead of silently selecting default tables.
 - Preserve partial DISCOVERY members-reached observations with explicit nullable bigint writes; reject ambiguous sheets and incompatible targets before dispatch. [Migration](databricks_linkedin_analytics/docs/migrations/2026-12-04-discovery-counts.md).
 - Seed post identities from both ranking blocks of the current workbook before confirming its archive move; remove retained-stage metadata scans and require the configured posts-table destination.
 - Use Python 3.10-compatible f-strings in the configured daily notebook; actual notebook integration tests now run on Python 3.11 CI.
