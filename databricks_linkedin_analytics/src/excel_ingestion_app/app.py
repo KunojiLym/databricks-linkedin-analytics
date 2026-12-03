@@ -47,11 +47,14 @@ if uploaded_files:
         st.divider()
         st.info(f"{len(valid_files)} of {len(uploaded_files)} file(s) ready to upload.")
         if st.button(f"Upload {len(valid_files)} File(s)"):
+            required_settings = ("LANDING_CATALOG", "LANDING_SCHEMA", "LANDING_VOLUME", "INGESTION_FOLDER")
+            if any(not os.environ.get(name, "").strip() for name in required_settings):
+                st.error("Upload unavailable: the operator must configure the landing destination.")
+                st.stop()
+            landing_catalog, landing_schema, landing_volume, ingestion_folder = (
+                os.environ[name] for name in required_settings
+            )
             w = WorkspaceClient()
-            landing_catalog = os.getenv("LANDING_CATALOG", "landing")
-            landing_schema = os.getenv("LANDING_SCHEMA", "linkedin")
-            landing_volume = os.getenv("LANDING_VOLUME", "content_daily")
-            ingestion_folder = os.getenv("INGESTION_FOLDER", "pending")
 
             progress = st.progress(0, text="Starting upload...")
             completed = 0

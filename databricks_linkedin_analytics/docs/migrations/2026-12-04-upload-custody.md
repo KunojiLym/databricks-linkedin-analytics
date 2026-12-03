@@ -4,6 +4,8 @@ The [app](../../src/excel_ingestion_app/app.py) is a daily-content uploader, not
 
 ## Changed behavior
 
+- All four landing destination environment settings must be explicitly populated; missing or blank configuration stops the UI before a workspace client is created. No default target is selected.
+
 - Uploads use a binary stream and explicit service-side overwrite refusal. No existence-check/delete/re-upload sequence is used.
 - Filename separators, control characters and non-leaf landing components are refused before the file service call.
 - A failed or uncertain upload stops the batch. The UI counts only acknowledged uploads and distinguishes landing from pipeline processing.

@@ -104,3 +104,41 @@ def test_app_stops_batch_and_reports_unconfirmed_upload(monkeypatch):
     assert "Upload not confirmed" in ui.error.call_args.args[0]
     assert "reconcile" in ui.warning.call_args.args[0]
     assert "Uploads confirmed: 0/2" in progress.progress.call_args.kwargs["text"]
+
+
+@pytest.mark.parametrize("setting", ["LANDING_CATALOG", "LANDING_SCHEMA", "LANDING_VOLUME", "INGESTION_FOLDER"])
+@pytest.mark.parametrize("value", [None, "", "   "])
+def test_app_missing_destination_refuses_before_client_creation(monkeypatch, setting, value):
+    import io
+    import runpy
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    import excel_ingestion_app.utils as utils
+    import excel_ingestion_app.utils.excel_validator as excel_validator
+    import excel_ingestion_app.utils.file_validation as file_validation
+    import excel_ingestion_app.utils.upload as upload
+
+    workbook = io.BytesIO(b"synthetic")
+    workbook.name = NAME
+    ui = Mock()
+    ui.file_uploader.return_value = [workbook]
+    ui.expander.side_effect = lambda *a, **kw: nullcontext()
+    ui.button.return_value = True
+    ui.stop.side_effect = RuntimeError("UI stopped")
+    client_factory = Mock()
+    monkeypatch.setitem(sys.modules, "streamlit", ui)
+    monkeypatch.setitem(sys.modules, "databricks.sdk", SimpleNamespace(WorkspaceClient=client_factory))
+    for name, module in [("utils", utils), ("utils.file_validation", file_validation),
+                         ("utils.upload", upload), ("utils.excel_validator", excel_validator)]:
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(excel_validator, "validate_excel_sheets", lambda *a: (True, None))
+    for name, configured in zip(("LANDING_CATALOG", "LANDING_SCHEMA", "LANDING_VOLUME", "INGESTION_FOLDER"), CONFIG.values()):
+        monkeypatch.setenv(name, configured)
+    if value is None:
+        monkeypatch.delenv(setting)
+    else:
+        monkeypatch.setenv(setting, value)
+    with pytest.raises(RuntimeError, match="UI stopped"):
+        runpy.run_path(str(Path(__file__).resolve().parents[2] / "src/excel_ingestion_app/app.py"))
+    client_factory.assert_not_called()
+    assert "configure the landing destination" in ui.error.call_args.args[0]
