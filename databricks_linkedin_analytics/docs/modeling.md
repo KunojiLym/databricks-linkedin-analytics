@@ -1,40 +1,29 @@
 # Modeling (Gold layer)
 
-Maps to the following post in [Build Your Own LinkedIn Analytics](https://www.yzouyang.com/category/blog-series/build-your-own-linkedin-analytics/): 
-- [Part 6: Modelling the Data](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-6-modelling-the-data/)
+The gold layer prepares the reviewed silver projections for dashboards. Its SQL
+is run by the [gold pipeline](../resources/pipelines.yml). It does not establish
+source completeness, post equivalence or timestamp provenance.
 
-## Overview
-- The gold layer contains dimensional and fact tables optimized for analytics and dashboards. The repository includes SQL DDL used by the gold pipeline.
+## Contracts
 
-## Relevant files
-- `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/create_dim_date_table.sql`
-- `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/create_dim_timestamp_table.sql`
-- `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/create_fct_daily_post_stats_table.sql`
-- `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/create_fct_daily_profile_stats_table.sql`
+- [Post statistics](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_fct_daily_post_stats_table.sql): source URL and report-date observations from either ranking; unknown counts stay null. Adjacent-calendar-day differences are changes in observed counts, not growth rates. Profile-total compatibility rows have post_id = total and must be handled separately.
+- [Profile statistics](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_fct_daily_profile_stats_table.sql): the union of totals and follower dates, preserving partial metrics and follower-only days.
+- [Date dimension](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_dim_date_table.sql): distinct non-null observed dates from every configured silver source. This is not a complete calendar; year is calendar year and week follows ISO-style week numbering, so do not treat the pair as an ISO week-year key.
+- [Timestamp dimension](../src/linkedin_analytics_jobs/3.%20gold%20modelling/pipeline_gold_create/create_dim_timestamp_table.sql): a legacy key with unverified source timezone. UTC/SGT derived fields stay null until provenance and parsing are reviewed.
 
-## Table design
-- Dimension tables: date, timestamp (standardized keys and formats)
-- Fact tables: daily aggregates for posts and profiles, partitioned by date for performance
+See the [date/time migration](migrations/2026-12-04-gold-date-time-semantics.md)
+and [ranked-post migration](migrations/2026-12-04-ranked-post-projections.md)
+before replacing existing definitions. CREATE IF NOT EXISTS is not an upgrade.
 
-## Performance guidance
-- Partition fact tables by date (e.g., `event_date`) for common time-range queries
-- Cache or materialize hot aggregations used by dashboards
+## Operation and performance
 
-## Deployment
-- The gold pipeline is defined in `resources/pipelines.yml` and executed as a Databricks pipeline job. See `docs/orchestration.md` for how the pipeline is wired.
+Materialized views cache query results and require refresh acceptance. These files
+do not configure partitioning or clustering; neither should be inferred from the
+word materialized. Choose layout based on the actual runtime, supported features
+and measured workload. [Databricks materialized-view documentation](https://docs.databricks.com/aws/en/ldp/concepts/materialized-views)
+and [clustering documentation](https://docs.databricks.com/aws/en/tables/clustering)
+describe their separate behavior.
 
-## Consumption
-- Dashboards and SQL queries should reference the gold catalog/schema configured in `resources/variables.yml`.
-
-## Configuration
-- Gold pipeline config is defined in `resources/pipelines.yml`.
-- Table naming and schemas are governed by `resources/variables.yml` and `resources/schemas.yml`.
-
-## Variables
-- `gold_catalog`, `common_schema`: target catalog and schema for gold tables.
-- `gold_fact_daily_post_statistics_table`, `gold_fact_daily_profile_statistics_table`: fact table names.
-- `gold_dimension_date_table`, `gold_dimension_timestamp_table`: dimension table names.
-
-## Reference
-- Gold SQL: `src/linkedin_analytics_jobs/3. gold modelling/pipeline_gold_create/`
-- Orchestration: `docs/orchestration.md`
+Names come from [variables](../resources/variables.yml); [dashboard bindings](../src/linkedin_analytics_jobs/4.%20data%20product/LinkedIn%20Statistics.lvdash.json)
+must use the same targets. Native permissions, refresh, schema migration and
+consumer acceptance remain required. This corresponds to [tutorial Part 6](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-6-modelling-the-data/).
