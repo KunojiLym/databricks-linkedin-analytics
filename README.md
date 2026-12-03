@@ -10,7 +10,7 @@ This is a learning/reference implementation, not an accepted production deployme
 The updated tutorial source contract exposes remaining snapshot, coverage and
 retry-recovery gaps. Read [data sources and contracts](databricks_linkedin_analytics/docs/data_sources.md)
 and the [prioritised follow-up](databricks_linkedin_analytics/docs/TODO.md) before
-running against valuable data. This review does not deploy or rewrite live tables.
+running against valuable data. The current fix preserves dated engagement/follower rows instead of deleting the last row or dropping missing metrics. It does not deploy or rewrite live tables.
 
 ## Quick navigation
 - Docs index (recommended starting point): `databricks_linkedin_analytics/docs/README.md`

@@ -88,3 +88,20 @@ These are acceptance requirements, not implemented guarantees. Bronze ingestion
 still overwrites staging tables and moves files independently; silver notebook
 zero-filling needs source-coverage validation. See [the prioritised backlog](TODO.md).
 No fresh export, API integration or live Databricks run was exercised by this review.
+
+
+### Daily-row parser correction
+
+The historical, daily and POC readers now use `parse_daily_metrics` for
+ENGAGEMENT and FOLLOWERS. It preserves the final dated row and missing metrics,
+omits only entirely empty rows and explicitly labelled Total/Totals rows, and
+refuses duplicate or missing dates. It accepts Excel date values and ISO
+`YYYY-MM-DD` strings; localised date strings need an explicit adapter rather
+than a guessed day/month order. Empty data and unknown footer layouts refuse.
+
+The canonical helper is `src/linkedin_analytics_jobs/utils/daily_metrics.py`.
+A matching helper cell is embedded before ingestion in each notebook so execution
+does not depend on notebook `__file__` or import-path behaviour. Tests require the
+embedded source to match. Synthetic XLSX tests cover missing metrics and footer-free
+exports. This fixes row selection, not the remaining acquisition, table-write,
+file-move or replay guarantees above; fresh workspace acceptance remains required.

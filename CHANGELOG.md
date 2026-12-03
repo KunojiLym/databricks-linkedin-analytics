@@ -6,6 +6,9 @@ Format follows a simple dated "YYYY-MM-DD" style. Add a dated section when chang
 
 ## [2026-12-03]
 
+### Fixed
+- Preserve final daily rows and missing engagement/follower metrics; explicitly validate dates and footer labels before table writes. Add synthetic XLSX and notebook-helper parity regressions. No live migration.
+
 ### Documentation
 - Align the source contract with the tutorial review, correct the production-readiness claim, document volume-name differences and prioritise snapshot, coverage and crash-recovery acceptance gaps. No live pipeline or schema change.
 
