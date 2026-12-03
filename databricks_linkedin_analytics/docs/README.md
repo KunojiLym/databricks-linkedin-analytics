@@ -61,3 +61,5 @@ Thank you for keeping documentation focused and code-centric.
 - [Ranked-post projection migration and acceptance](migrations/2026-12-04-ranked-post-projections.md)
 
 - [DISCOVERY members-reached migration](migrations/2026-12-04-discovery-counts.md) — missing counts, strict input contracts and reviewed history repair.
+
+See the [metadata source availability gate](migrations/2026-12-04-metadata-source-availability.md) before initializing or restoring enrichment sources.

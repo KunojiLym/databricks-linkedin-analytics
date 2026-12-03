@@ -159,6 +159,7 @@ def test_pipeline_metadata_reuses_values_preserves_patch_only_and_unknown(spark,
 @pytest.mark.parametrize('problem', ['conflicting-title', 'missing-key', 'wrong-type'])
 def test_pipeline_metadata_refuses_unreviewed_conflicts(spark, metadata_tables, problem):
     posts, patches = metadata_tables
+    spark.createDataFrame([], metadata.METADATA_SCHEMA).write.format('delta').saveAsTable(posts)
     if problem == 'conflicting-title':
         values, schema = [('one', 'A'), ('one', 'B')], 'post_url string, title string'
     elif problem == 'missing-key':
@@ -212,7 +213,7 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
     namespace = dict(spark=spark, BRONZE_CATALOG='spark_catalog', BRONZE_SCHEMA='default',
                      BRONZE_DATASET='spark_catalog.default', BRONZE_DATASET_IMPRESSIONS='spark_catalog.default',
                      BRONZE_POSTS_TABLE=posts, BRONZE_POST_PATCH_TABLE=patches, BRONZE_POSTS_PATCH_TABLE=patches,
-                     BRONZE_POST_DETAILS_TABLE=posts + '_absent_details', BRONZE_IMPRESSIONS_TABLE=impressions,
+                     BRONZE_POST_DETAILS_TABLE=posts + '_details', BRONZE_IMPRESSIONS_TABLE=impressions,
                      SILVER_CATALOG='spark_catalog', SILVER_SCHEMA='default', SILVER_DATASET='spark_catalog.default',
                      SILVER_POSTS_TABLE=silver, LOGS_DATASET='metadata.logs', LOGS_BRONZE_TABLE='bronze',
                      LOGS_SILVER_TABLE='silver', INCREMENTAL=True, display=lambda frame: None,
@@ -224,9 +225,12 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
                                   'post_url string, post_publish_date timestamp, link string, title string, content string').write.format('delta').saveAsTable(posts)
             spark.createDataFrame([('one', 'new-link', None, None), ('patch-only', None, 'patch title', None)],
                                   'post_url string, true_url string, title string, content string').write.format('delta').saveAsTable(patches)
+        else:
+            spark.createDataFrame([], 'post_url string, true_url string, title string, content string').write.format('delta').saveAsTable(patches)
         values = [] if empty else [('one', datetime(2025, 10, 1), datetime(2025, 10, 2), 'file-one', datetime(2025, 10, 2)),
                                    ('new', datetime(2025, 10, 2), datetime(2025, 10, 3), 'file-new', datetime(2025, 10, 3))]
         spark.createDataFrame(values, 'post_url string, post_publish_date timestamp, ingestion_timestamp timestamp, source_file string, source_file_timestamp timestamp').write.format('delta').saveAsTable(impressions)
+        spark.createDataFrame([], 'post_url string, post_timestamp timestamp').write.format('delta').saveAsTable(namespace['BRONZE_POST_DETAILS_TABLE'])
         # Daily ingestion now seeds this bounded workbook projection before archival.
         metadata.seed_pipeline_posts(spark, posts, spark.table(impressions))
         # Old stages may have incompatible schemas and must not be read by the post job.
@@ -255,7 +259,7 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
             # A later conflicting source timestamp must not replace accepted silver rows.
             detail_name = namespace['BRONZE_POST_DETAILS_TABLE']
             spark.createDataFrame([('one', datetime(2025, 10, 1)), ('one', datetime(2025, 10, 2))],
-                                  'post_url string, post_timestamp timestamp').write.format('delta').saveAsTable(detail_name)
+                                  'post_url string, post_timestamp timestamp').write.format('delta').mode('append').saveAsTable(detail_name)
             try:
                 with patch.object(DeltaTable, 'forName', side_effect=local_for_name):
                     with pytest.raises(ValueError, match='Conflicting publication timestamps'):
@@ -267,7 +271,7 @@ def test_actual_notebook_reuses_pipeline_data_without_fetching(spark, metadata_t
             assert rows['new'].title is None and rows['new'].content is None
             assert rows['patch-only'].post_url == 'patch-only' and rows['patch-only'].content is None
     finally:
-        for name in (impressions, silver):
+        for name in (impressions, silver, namespace['BRONZE_POST_DETAILS_TABLE']):
             spark.sql(f'DROP TABLE IF EXISTS {name}')
 
 

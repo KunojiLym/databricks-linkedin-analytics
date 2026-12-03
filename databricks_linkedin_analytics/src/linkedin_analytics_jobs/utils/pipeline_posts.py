@@ -59,20 +59,26 @@ def _collapse_post_rows(frame, label):
     ])
 
 
+def require_pipeline_sources(spark, *tables):
+    """Missing configured tables are unavailable evidence, not empty sources."""
+    for table in tables:
+        if not spark.catalog.tableExists(table):
+            raise ValueError("Required pipeline metadata source is missing: " + table)
+
+
 def resolve_pipeline_posts(spark, posts_table, patch_table):
     """Use existing pipeline metadata, with nonblank patch values taking priority.
 
     Identical duplicates and complementary missing fields are safe to collapse.
     Conflicting non-null values within either source refuse before any writes.
     Patch-only identities survive; a title is never manufactured into body text.
+    Both configured sources must exist; explicitly initialized empty tables work.
     """
     from pyspark.sql import functions as F
 
-    empty = spark.createDataFrame([], METADATA_SCHEMA)
-    posts = (_collapse_post_rows(_post_rows(spark.table(posts_table)), posts_table)
-             if spark.catalog.tableExists(posts_table) else empty)
-    patches = (_collapse_post_rows(_post_rows(spark.table(patch_table), patch=True), patch_table)
-               if spark.catalog.tableExists(patch_table) else empty)
+    require_pipeline_sources(spark, posts_table, patch_table)
+    posts = _collapse_post_rows(_post_rows(spark.table(posts_table)), posts_table)
+    patches = _collapse_post_rows(_post_rows(spark.table(patch_table), patch=True), patch_table)
     return posts.alias('p').join(patches.alias('r'), on='post_url', how='full_outer').select(
         'post_url', F.coalesce('r.post_publish_date', 'p.post_publish_date').alias('post_publish_date'),
         *[F.coalesce(F.col('r.' + name), F.col('p.' + name)).alias(name)

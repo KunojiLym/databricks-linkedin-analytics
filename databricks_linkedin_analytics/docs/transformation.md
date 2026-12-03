@@ -57,7 +57,9 @@ Conflicting values within one source or conflicting publication timestamps refus
 Exact source URLs remain distinct even when stored links match.
 
 The metadata MERGE updates matching identities and inserts new ones; it does not
-delete all unmatched target rows. Missing-source behavior, retractions, target
-schema/key reconciliation, source acquisition, coordinated writers and native
-acceptance still need explicit review. The article’s old ROW_NUMBER winner,
+delete all unmatched target rows. Configured posts, patch and details sources must
+exist; a missing source stops before publication. Reviewed empty sources remain
+valid. See the [availability migration](migrations/2026-12-04-metadata-source-availability.md).
+Retractions, target schema/key reconciliation, source acquisition, coordinated
+writers and native acceptance still need explicit review. The article’s old ROW_NUMBER winner,
 title-to-body fallback and drop-after-consolidation examples are retired.

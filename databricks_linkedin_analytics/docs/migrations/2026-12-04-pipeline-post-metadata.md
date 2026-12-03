@@ -77,3 +77,5 @@ Review saved dashboard grouping/filters and recreate affected materialized views
 as part of the [ranked-post migration](2026-12-04-ranked-post-projections.md).
 Existing views are not upgraded by CREATE IF NOT EXISTS. A source URL is the
 observation key; equivalence between different URL aliases remains separate work.
+
+See the [metadata source availability gate](2026-12-04-metadata-source-availability.md) before initializing or restoring enrichment sources.
