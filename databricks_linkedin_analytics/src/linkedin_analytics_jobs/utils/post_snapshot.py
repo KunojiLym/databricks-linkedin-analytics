@@ -83,12 +83,15 @@ def require_post_snapshot_table(spark, table):
         raise ValueError("Duplicate source snapshots require reconciliation")
 
 
-def write_post_snapshot(spark, table, record):
+def write_post_snapshot(spark, table, record, *, validate_target=True):
     from delta.tables import DeltaTable
 
     if not isinstance(record, dict) or set(record) != set(POST_DETAILS_TYPES):
         raise ValueError("Unexpected post snapshot record")
-    require_post_snapshot_table(spark, table)
+    # The notebook validates once before its exclusively owned batch. Other
+    # callers retain validation unless they explicitly accept that precondition.
+    if validate_target:
+        require_post_snapshot_table(spark, table)
     frame = spark.createDataFrame([record], schema=POST_DETAILS_SCHEMA)
     if spark.catalog.tableExists(table):
         # Same bytes/profile retain their first committed metadata. A revised

@@ -88,3 +88,8 @@ Owner: the repository operator, with independent PR review before rollout.
 References: [Delta MERGE](https://docs.databricks.com/aws/en/delta/merge),
 [explicit Spark schemas](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/api/pyspark.sql.SparkSession.createDataFrame.html),
 [Databricks file moves](https://docs.databricks.com/aws/en/dev-tools/databricks-utils#mv-command-dbutilsfsmv).
+
+The notebook validates target provenance and duplicate keys once before its
+exclusively owned batch. Its writes explicitly skip that expensive full-table
+scan; standalone helper calls validate by default. This optimization requires
+the same single-writer exclusion and is not concurrency protection.

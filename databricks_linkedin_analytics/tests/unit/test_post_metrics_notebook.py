@@ -58,7 +58,10 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
     delta_module = types.ModuleType('delta.tables')
     delta_module.DeltaTable = object
     monkeypatch.setitem(sys.modules, 'delta.tables', delta_module)
-    records, moves, fetches = [], [], []
+    records, moves, fetches, table_checks = [], [], [], []
+    def table_exists(name):
+        table_checks.append(name)
+        return False
     class Frame:
         @property
         def write(self): return self
@@ -89,7 +92,7 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         dbutils=types.SimpleNamespace(fs=types.SimpleNamespace(
             ls=lambda path: [types.SimpleNamespace(path=volume_path, modificationTime=1759363200000)],
             mv=move)),
-        spark=types.SimpleNamespace(catalog=types.SimpleNamespace(tableExists=lambda name: False), createDataFrame=create_frame),
+        spark=types.SimpleNamespace(catalog=types.SimpleNamespace(tableExists=table_exists), createDataFrame=create_frame),
         get_html_content=fetch,
         BeautifulSoup=lambda *a: types.SimpleNamespace(find=lambda tag: {'href': 'https://www.linkedin.com/posts/synthetic'}),
     )
@@ -119,6 +122,8 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         assert records == [] and fetches == []
         assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/errors/' + filename)]
         return
+    # One batch preflight and one write-path existence check; no repeated scan.
+    assert table_checks == ['bronze.linkedin.post_details'] * 2
     assert len(records) == 1
     assert records[0]['source_sha256'] == hashlib.sha256(workbook.read_bytes()).hexdigest()
     assert records[0]['source_profile'] == 'Test'

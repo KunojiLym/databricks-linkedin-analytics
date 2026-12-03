@@ -103,3 +103,20 @@ def test_real_delta_refuses_unmigrated_or_duplicate_target_without_writes(spark,
     spark.createDataFrame(rows, schema=schema).write.format('delta').saveAsTable(table)
     with pytest.raises(ValueError): module.write_post_snapshot(spark, table, record(b'new'))
     assert spark.table(table).count() == len(rows)
+
+
+def test_exclusive_batch_validates_once_and_standalone_writes_still_validate(spark, table, monkeypatch):
+    checked = []
+    original = module.require_post_snapshot_table
+    def validate(session, target):
+        checked.append(target)
+        return original(session, target)
+    monkeypatch.setattr(module, 'require_post_snapshot_table', validate)
+    module.require_post_snapshot_table(spark, table)
+    for raw in (b'first', b'second'):
+        module.write_post_snapshot(spark, table, record(raw), validate_target=False)
+    assert checked == [table]
+    assert spark.table(table).count() == 2
+    module.write_post_snapshot(spark, table, record(b'third'))
+    assert checked == [table, table]
+    assert spark.table(table).count() == 3
