@@ -13,6 +13,7 @@ NOTEBOOK = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs/1.
 
 
 @pytest.mark.parametrize(('layout', 'case'), [('legacy', 'valid'), ('single', 'valid'),
+    ('legacy', 'category_windows'), ('legacy', 'different_category_windows'), ('legacy', 'no_highlights'),
     ('single', 'no_demographics'), ('legacy', 'duplicate_identity'), ('single', 'duplicate_identity'),
     ('legacy', 'extra_columns'), ('single', 'extra_columns'), ('single', 'malformed_demographics'),
     ('single', 'populated_preamble'), ('single', 'duplicate_category'), ('single', 'blank_preamble'),
@@ -27,6 +28,12 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         ['Repeated metric', 3], ['Repeated metric', 4],
         ["Reader's note", 'A "quoted" value'],
     ]
+    if case in ('category_windows', 'different_category_windows'):
+        # Historical PERFORMANCE layout has a separate window for each category.
+        rows[3] = ['Reactions Highlights Sep 1, 2025 to Oct 5, 2025', None]
+        end = 'Oct 4, 2025' if case == 'different_category_windows' else 'Oct 5, 2025'
+        rows.append([f'Comment Highlights Sep 1, 2025 to {end}', None])
+    if case == 'no_highlights': rows.pop(3)
     demographic = [['Industry', 'Technology', None], ['Industry', 'Education', 0.25]]
     if case == 'duplicate_identity': rows.append(['Post URL', 'https://www.linkedin.com/posts/other'])
     with pd.ExcelWriter(workbook, engine='openpyxl') as writer:
@@ -123,7 +130,7 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
         if case == 'source_changed': assert workbook.read_bytes() == b'changed after capture'
         return
     exec(compile(cell, str(NOTEBOOK), 'exec'), namespace)
-    if case not in ('valid', 'no_demographics', 'blank_preamble'):
+    if case not in ('valid', 'no_demographics', 'blank_preamble', 'category_windows', 'different_category_windows', 'no_highlights'):
         assert records == [] and fetches == []
         assert moves == [(volume_path, '/Volumes/landing/linkedin/posts/errors/' + filename)]
         return
@@ -134,10 +141,12 @@ def test_post_notebook_preserves_missing_and_duplicate_metrics_as_json(tmp_path,
     assert records[0]['source_sha256'] == hashlib.sha256(workbook.read_bytes()).hexdigest()
     assert records[0]['source_profile'] == 'Test'
     assert records[0]['snapshot_id'].startswith('post-v1:')
-    if layout == 'single':
-        assert records[0]['analytics_date'] is None, 'A processing day is not the source analytics date'
+    assert records[0]['analytics_date'] is None, 'Neither processing time nor category windows establish a global metrics as-of date'
     performance = json.loads(records[0]['performance_metrics'])
     demographics = json.loads(records[0]['demographics_metrics'])
+    if case in ('category_windows', 'different_category_windows'):
+        expected = [r for r in rows if ' Highlights ' in r[0]]
+        assert [r[:2] for r in performance['rows'] if ' Highlights ' in r[0]] == expected
     assert performance['version'] == demographics['version'] == 1
     assert ['Reactions', None] in [r[:2] for r in performance['rows']]
     assert [r[1] for r in performance['rows'] if r[0] == 'Repeated metric'] == [3, 4]

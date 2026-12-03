@@ -19,11 +19,18 @@ This identifies a source payload, not a separate acquisition event: identical
 downloads acquired twice still share a key. Retain acquisition provenance
 separately. Re-saving an XLSX can change its bytes without changing its metrics.
 
-`SinglePostAnalytics.analytics_date` stays null; ingestion and filesystem times
-do not supply a missing report-as-of date. Legacy Highlights end dates remain
-source report dates, not a guarantee of when cumulative metrics were observed.
-The existing post-time timezone assumption and HTML enrichment need separate
-acceptance. This change does not validate those values.
+`analytics_date` stays null for both supported layouts. Ingestion and filesystem
+times do not supply a missing report-as-of date. Legacy Reactions/Comment
+Highlights windows describe individual categories; all headings remain in the
+versioned metric JSON, even when their ranges differ. They do not establish a
+global date for cumulative metrics. The existing post-time timezone assumption
+and stored pipeline metadata still need separate acceptance.
+
+The 4 December correction removes the rejection of multiple Highlights headings
+and the inferred legacy global date. Insert-only replay retains previously
+committed rows, including dates inferred by an earlier version. Rebuild a reviewed
+candidate from original workbooks using the steps below if those rows exist;
+this patch does not silently rewrite them.
 
 The merge inserts new keys only. It does not overwrite the first row's provenance,
 metrics or enrichment on replay. An existing table with the old schema, missing
@@ -54,7 +61,7 @@ four empty columns is not a migration. There is no automatic historical rewrite.
    No bundle defaults, live tables or jobs were changed by this preparation.
 
 Backfill scope is the retained original workbook set; duration depends on its
-size and existing enrichment requests. No runtime estimate is asserted.
+size and workspace capacity. No runtime estimate is asserted.
 
 ## Interrupted work and rollback
 
