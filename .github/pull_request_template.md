@@ -20,7 +20,7 @@
 
 ## Documentation hygiene checks
 - [ ] Doc pages are short, high-level, and link to authoritative code (see `databricks_linkedin_analytics/docs/documentation_hygiene.md`)
-- [ ] If behavior or config changed, add a short `CHANGELOG.md` entry under `Unreleased`
+- [ ] If behavior or config changed, add a short `CHANGELOG.md` entry under the latest dated section
 - [ ] If the change involves schema or backfills, attach a migration note (use `docs/migration_note_template.md`) or link to one in `docs/migrations/`
 
 ## Migration / Backfill (if applicable)

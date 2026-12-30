@@ -1,89 +1,68 @@
-
-name: CI/CD Pipeline
+name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   validate_and_test:
     runs-on: ubuntu-latest
-    env:
-      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    timeout-minutes: 15
     steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Databricks CLI
-        uses: databricks/setup-cli@main
-
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            databricks_linkedin_analytics/pyproject.toml
+            databricks_linkedin_analytics/tests/requirements.txt
       - name: Install uv
-        run: pip install uv
-
-      - name: Install dependencies
-        run: uv sync
-
-      - name: Validate Bundle
-        if: env.DATABRICKS_TOKEN != ''
-        run: databricks bundle validate
-        working-directory: databricks_linkedin_analytics
-
-      - name: Run Unit Tests
         run: |
-          cd databricks_linkedin_analytics
-          uv run pytest tests/unit
+          python -m pip install uv
+          # Include uv's package cache in the pip cache restored by setup-python.
+          echo "UV_CACHE_DIR=$(python -m pip cache dir)/uv" >> "$GITHUB_ENV"
+      - name: Install project dependencies
+        run: uv sync
+      - name: Check bundle files and run unit tests
+        working-directory: databricks_linkedin_analytics
+        run: uv run pytest tests/unit
 
   post_snapshot_delta:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    permissions:
-      contents: read
     env:
       SPARK_LOCAL_IP: 127.0.0.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
+          cache: pip
+          cache-dependency-path: databricks_linkedin_analytics/tests/requirements.txt
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
           problem-matcher: true
       - name: Install local Delta test runtime
-        run: python -m pip install pytest==9.0.2 pyspark==3.5.7 delta-spark==3.3.2 pandas==2.3.3 openpyxl==3.1.5
+        run: python -m pip install -r databricks_linkedin_analytics/tests/requirements.txt
+      - name: Cache Delta Lake runtime JARs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.ivy2/jars/io.delta_delta-spark_2.12-*.jar
+            ~/.ivy2/jars/io.delta_delta-storage-*.jar
+            ~/.ivy2/jars/org.antlr_antlr4-runtime-*.jar
+          key: delta-ivy-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('databricks_linkedin_analytics/tests/requirements.txt') }}
       - name: Test workbook integrity and migration refusals
         run: python -m pytest -q databricks_linkedin_analytics/tests/integration
-
-  deploy_dev:
-    needs: [validate_and_test, post_snapshot_delta]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    env:
-      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
-      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Databricks CLI
-        uses: databricks/setup-cli@main
-
-      - name: Install uv
-        run: pip install uv
-
-      - name: Install dependencies
-        run: uv sync
-
-      - name: Deploy to Dev
-        if: env.DATABRICKS_TOKEN != ''
-        run: databricks bundle deploy --target dev
-        working-directory: databricks_linkedin_analytics
-
-      - name: Deploy App to Dev
-        if: env.DATABRICKS_TOKEN != ''
-        run: databricks bundle run --target dev excel_ingestion_app
-        working-directory: databricks_linkedin_analytics

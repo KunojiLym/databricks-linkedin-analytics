@@ -1,3 +1,4 @@
+import ast
 from datetime import datetime
 from pathlib import Path
 import importlib.util
@@ -29,7 +30,7 @@ def test_only_explicit_footer_and_empty_rows_are_omitted():
     assert len(result) == 1 and result["Impressions"].iloc[0] == 12
 
 
-@pytest.mark.parametrize("value", [None, "garbage", "01/02/2025", 45931, "2025-02-30", datetime(2025, 10, 1, 12), pd.Timestamp("2025-10-01", tz="UTC")])
+@pytest.mark.parametrize("value", [None, "garbage", "31/01/2025", "02/29/2025", 45931, "2025-02-30", datetime(2025, 10, 1, 12), pd.Timestamp("2025-10-01", tz="UTC")])
 def test_invalid_or_ambiguous_date_refuses_without_dropping(value):
     frame = pd.DataFrame({"Date": [value], "Impressions": [10]})
     with pytest.raises(ValueError):
@@ -72,6 +73,26 @@ def test_notebooks_embed_exact_parser_and_call_it():
         nb = json.loads(path.read_text(encoding="utf-8"))
         code = ["".join(c.get("source", [])) for c in nb["cells"] if c["cell_type"] == "code"]
         assert sum(s.endswith(source) for s in code) == 1
-        assert any('parse_daily_metrics(pd.read_excel(' in s and 'sheet_name="ENGAGEMENT"' in s for s in code)
-        assert not any(').dropna().iloc[:-1]' in s for s in code)
-        
+        calls = [node for cell in code if not cell.lstrip().startswith('%')
+                 for node in ast.walk(ast.parse(cell)) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == 'parse_daily_metrics']
+        # The POC demonstrates both daily and historical imports.
+        sheets = {item.value for call in calls for item in ast.walk(call)
+                  if isinstance(item, ast.Constant) and isinstance(item.value, str)}
+        assert {'ENGAGEMENT', 'FOLLOWERS'} <= sheets
+
+
+def test_backfill_supports_partial_history_and_signed_followers():
+    totals = parse_daily_metrics(pd.DataFrame({"Date": ["1/1/2026", "1/3/2026"], "Impressions": [1, 2]}))
+    followers = parse_daily_metrics(pd.DataFrame({"Date": ["1/2/2026", "1/3/2026"], "New followers": [-1, "-1"]}))
+    module.validate_report_dates(totals, followers, "2026-01-01", "2026-01-03")
+    assert followers["New followers"].tolist() == [-1, -1]
+    for start, end in [("2026-01-02", "2026-01-03"), ("2026-01-01", "2026-01-02"), ("2026-01-03", "2026-01-01")]:
+        with pytest.raises(ValueError, match="window"):
+            module.validate_report_dates(totals, followers, start, end)
+
+
+def test_single_day_refuses_extra_report_days_even_when_sheets_agree():
+    frame = parse_daily_metrics(pd.DataFrame({"Date": ["1/1/2026", "1/2/2026"]}))
+    with pytest.raises(ValueError, match="window"):
+        module.validate_report_dates(frame, frame, "2026-01-01", "2026-01-01")

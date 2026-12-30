@@ -7,6 +7,7 @@ Delta transaction. The landing folder requires one writer and immutable inputs.
 import hashlib
 import json
 import os
+import re
 
 
 MAX_POST_WORKBOOK_BYTES = 32 * 1024 * 1024
@@ -30,6 +31,12 @@ POST_DETAILS_SCHEMA = ", ".join(f"{name} {kind}" for name, kind in POST_DETAILS_
 
 class PostSourceChanged(ValueError):
     """The captured input no longer matches the file being routed."""
+
+
+def snapshot_profile_v1(profile):
+    """Keep the original v1 key spelling when replaying a validated profile."""
+    # Changing this spacing would give the same workbook a new snapshot ID.
+    return re.sub(r"(?<!^)(?=[A-Z])", " ", profile.replace(" ", ""))
 
 
 def post_snapshot_metadata(raw, profile):

@@ -23,6 +23,9 @@ def load(name):
 
 guard = load('pipeline_guard')
 patch = load('post_patch')
+POST_A = 'https://example.test/a'
+POST_B = 'https://example.test/b'
+LINK_A = 'https://example.test/canonical-a'
 CONTROL_SCHEMA = 'job_id string, run_id string, state string, revision bigint, changed_at timestamp, recovery_note string'
 
 
@@ -99,7 +102,24 @@ def test_custody_refuses_uninitialized_or_corrupt_state_without_writes(spark, co
         assert spark.table(control).collect() == before
 
 
-def test_actual_custody_notebook_routes_only_explicit_actions(spark, control, monkeypatch):
+@pytest.fixture
+def metadata_tables(spark):
+    schemas = {
+        'BRONZE_POSTS_TABLE': load('pipeline_posts').METADATA_SCHEMA,
+        'BRONZE_POST_PATCH_TABLE': 'post_url string, true_url string, title string, content string',
+        'BRONZE_POST_DETAILS_TABLE': load('post_snapshot').POST_DETAILS_SCHEMA,
+    }
+    tables = {key: 'metadata_' + uuid.uuid4().hex for key in schemas}
+    try:
+        for key, table in tables.items():
+            spark.createDataFrame([], schemas[key]).write.format('delta').saveAsTable(table)
+        yield tables
+    finally:
+        for table in tables.values():
+            spark.sql(f'DROP TABLE IF EXISTS {table}')
+
+
+def test_actual_custody_notebook_requires_initialized_sources_on_every_claim(spark, control, metadata_tables, monkeypatch):
     # OSS Delta forName parses two-part names; native Unity Catalog resolution
     # remains a separate acceptance gate. Adapt only the known local catalog.
     original_for_name = DeltaTable.forName
@@ -108,10 +128,27 @@ def test_actual_custody_notebook_routes_only_explicit_actions(spark, control, mo
     monkeypatch.setattr(DeltaTable, "forName", local_for_name)
     nb = json.loads((ROOT/'0. orchestration/pipeline custody.ipynb').read_text(encoding='utf-8'))
     cells = [''.join(c['source']) for c in nb['cells'] if c['cell_type'] == 'code']
-    values = {'CONTROL_CATALOG':'spark_catalog', 'CONTROL_SCHEMA':'default', 'CONTROL_TABLE':control,
-              'JOB_ID':'101', 'RUN_ID':'201', 'GUARD_ACTION':'claim'}
+    values = {key: 'select_all' for key in guard.DESTINATION_KEYS}
+    values.update({'CONTROL_CATALOG':'spark_catalog', 'CONTROL_SCHEMA':'default', 'CONTROL_TABLE':control,
+              'JOB_ID':'101', 'RUN_ID':'201', 'GUARD_ACTION':'claim', **metadata_tables})
     namespace = {'spark':spark, 'dbutils':SimpleNamespace(widgets=SimpleNamespace(get=values.__getitem__))}
     exec(compile(cells[0], 'custody-helper', 'exec'), namespace)
+    # An existing table can still violate the downstream widget contract.
+    # No admission or control-table version change is allowed in this case.
+    invalid = 'exp_patch_' + uuid.uuid4().hex
+    try:
+        spark.createDataFrame([], spark.table(metadata_tables['BRONZE_POST_PATCH_TABLE']).schema
+                              ).write.format('delta').saveAsTable(invalid)
+        values['BRONZE_POST_PATCH_TABLE'] = invalid
+        delta = DeltaTable.forName(spark, control)
+        before = delta.history(1).first().version
+        with pytest.raises(ValueError, match='Invalid destination identifier for BRONZE_POST_PATCH_TABLE'):
+            exec(compile(cells[1], 'custody-dispatch', 'exec'), namespace)
+        assert delta.history(1).first().version == before
+        assert spark.table(control).first().state == 'READY'
+    finally:
+        spark.sql(f'DROP TABLE IF EXISTS {invalid}')
+    values.update(metadata_tables)
     exec(compile(cells[1], 'custody-dispatch', 'exec'), namespace)
     assert spark.table(control).first().state == 'RUNNING'
     values['GUARD_ACTION']='clear'
@@ -120,7 +157,20 @@ def test_actual_custody_notebook_routes_only_explicit_actions(spark, control, mo
     assert spark.table(control).first().state == 'RUNNING'
     values['GUARD_ACTION']='complete'
     exec(compile(cells[1], 'custody-dispatch', 'exec'), namespace)
-    assert spark.table(control).first().state == 'COMPLETE'
+    completed = spark.table(control).first()
+    assert completed.state == 'COMPLETE'
+
+    # A source disappearing after successful initialization must stop the next
+    # dispatch before the custody update or any legacy bronze bootstrap cell.
+    values.update(GUARD_ACTION='claim', RUN_ID='202')
+    for key, table in metadata_tables.items():
+        schema = spark.table(table).schema
+        spark.sql(f'DROP TABLE {table}')
+        with pytest.raises(RuntimeError, match='Missing metadata source ' + key):
+            exec(compile(cells[1], 'custody-dispatch', 'exec'), namespace)
+        assert spark.table(control).first() == completed
+        assert not spark.catalog.tableExists(table)
+        spark.createDataFrame([], schema).write.format('delta').saveAsTable(table)
 
 
 @pytest.fixture
@@ -133,31 +183,50 @@ def patch_table(spark):
 
 
 def test_patch_missing_fields_preserve_known_metadata(spark, patch_table):
-    frame = pd.DataFrame([['url-a','canonical-a','Known title','Known text']], columns=patch.PATCH_COLUMNS)
+    frame = pd.DataFrame([[POST_A, LINK_A, 'Known title', 'Known text']], columns=patch.PATCH_COLUMNS)
     patch.write_post_patch(spark, patch_table, frame)
-    update = pd.DataFrame([['url-a',None,None,'Revised text'], ['url-b',None,None,None]], columns=patch.PATCH_COLUMNS)
+    update = pd.DataFrame([[POST_A, '  ', '\t', 'Revised text'], [POST_B, None, '\u00a0', None]], columns=patch.PATCH_COLUMNS)
     patch.write_post_patch(spark, patch_table, update)
     rows = {r.post_url:r for r in spark.table(patch_table).collect()}
-    assert rows['url-a'].true_url == 'canonical-a' and rows['url-a'].title == 'Known title'
-    assert rows['url-a'].content == 'Revised text'
-    assert rows['url-b'].title is None and rows['url-b'].content is None
+    assert rows[POST_A].true_url == LINK_A and rows[POST_A].title == 'Known title'
+    assert rows[POST_A].content == 'Revised text'
+    assert rows[POST_B].title is None and rows[POST_B].content is None
 
 
-@pytest.mark.parametrize('case', ['duplicate-source', 'invalid-source-type', 'duplicate-target', 'wrong-target-type'])
+def test_patch_normalizes_only_blank_optional_fields_on_matching_rows(spark, patch_table):
+    spark.createDataFrame([(POST_A, '\t', ' Keep title ', ' \u00a0'), (POST_B, None, '  ', None)],
+                          'post_url string, true_url string, title string, content string'
+                          ).write.format('delta').saveAsTable(patch_table)
+    frame = pd.DataFrame([[POST_A, None, None, None]], columns=patch.PATCH_COLUMNS)
+    patch.write_post_patch(spark, patch_table, frame)
+    rows = {r.post_url: r for r in spark.table(patch_table).collect()}
+    assert tuple(rows[POST_A]) == (POST_A, None, ' Keep title ', None)
+    assert rows[POST_B].title == '  '
+
+
+@pytest.mark.parametrize('case', ['duplicate-source', 'invalid-source-type', 'duplicate-target', 'wrong-target-type',
+                                  'padded-source', 'padded-target', 'padded-link', 'padded-target-link'])
 def test_patch_refusal_precedes_write_marker(spark, patch_table, case):
-    frame = pd.DataFrame([['url-a',None,'Title','Text']], columns=patch.PATCH_COLUMNS)
+    frame = pd.DataFrame([[POST_A, None, 'Title', 'Text']], columns=patch.PATCH_COLUMNS)
     if case == 'duplicate-source': frame = pd.concat([frame,frame],ignore_index=True)
     if case == 'invalid-source-type': frame.loc[0,'title']=42
+    if case == 'padded-source': frame.loc[0,'post_url'] = POST_A + ' '
+    if case == 'padded-link': frame.loc[0,'true_url'] = '\t' + LINK_A
+    if case in ('padded-target', 'padded-target-link'):
+        row = ('\u00a0' + POST_A, None, None, None) if case == 'padded-target' else (POST_A, LINK_A + ' ', None, None)
+        spark.createDataFrame([row], 'post_url string, true_url string, title string, content string'
+                              ).write.format('delta').saveAsTable(patch_table)
     if case == 'duplicate-target':
-        spark.createDataFrame([('a',None,None,None),('a',None,None,None)],
+        spark.createDataFrame([(POST_A,None,None,None),(POST_A,None,None,None)],
                               'post_url string, true_url string, title string, content string').write.format('delta').saveAsTable(patch_table)
     if case == 'wrong-target-type':
-        spark.createDataFrame([('a',None,42,None)],
+        spark.createDataFrame([(POST_A,None,42,None)],
                               'post_url string, true_url string, title bigint, content string').write.format('delta').saveAsTable(patch_table)
     before = spark.table(patch_table).collect() if spark.catalog.tableExists(patch_table) else None
     marked=[]
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as failure:
         patch.write_post_patch(spark, patch_table, frame, before_write=lambda:marked.append(True))
+    assert isinstance(failure.value, patch.PatchInputError) == ('target' not in case)
     assert marked == []
     if before is None: assert not spark.catalog.tableExists(patch_table)
     else: assert spark.table(patch_table).collect()==before
@@ -167,12 +236,18 @@ def test_patch_refusal_precedes_write_marker(spark, patch_table, case):
 def test_actual_patch_notebook_propagates_uncertain_writes(spark, patch_table, tmp_path, monkeypatch, failure):
     from pyspark.sql.readwriter import DataFrameWriter
     path=tmp_path/'patch.xlsx'
-    pd.DataFrame([['url-a',None,'Title','Text']],columns=patch.PATCH_COLUMNS).to_excel(path,index=False)
+    pd.DataFrame([[POST_A,None,'Title','Text']],columns=patch.PATCH_COLUMNS).to_excel(path,index=False)
     nb=json.loads((ROOT/'1. bronze ingestion/bronze post patch ingest.ipynb').read_text(encoding='utf-8'))
     source=next(''.join(c['source']) for c in nb['cells'] if '# Patch file routing' in ''.join(c.get('source',[])))
     moves=[]
-    real_read=pd.read_excel
-    def read(*args,**kwargs):return real_read(path,**kwargs)
+    import builtins
+    original_open = builtins.open
+
+    def volume_open(source_path, *args, **kwargs):
+        if source_path == '/Volumes/landing/candidate/patch/pending/posts/patch.xlsx':
+            source_path = path
+        return original_open(source_path, *args, **kwargs)
+
     def move(source,destination):
         moves.append((source,destination))
         if failure=='lost-processed-reply':raise OSError('move reply lost')
@@ -188,10 +263,28 @@ def test_actual_patch_notebook_propagates_uncertain_writes(spark, patch_table, t
         'POST_PATCH_SUBFOLDER':'posts','BRONZE_CATALOG':'spark_catalog','BRONZE_SCHEMA':'default',
         'BRONZE_POST_PATCH_TABLE':patch_table}
     with monkeypatch.context() as context:
-        context.setattr(pd,'read_excel',read)
+        context.setattr(builtins, 'open', volume_open)
         if failure=='lost-write-reply':context.setattr(DataFrameWriter,'saveAsTable',lose_write_reply)
         with pytest.raises(RuntimeError, match='uncertain'):
             exec(compile(source,'patch-routing','exec'),namespace)
     assert spark.table(patch_table).count()==1
     assert not any('/errors/' in destination for _,destination in moves)
     assert len(moves)==(0 if failure=='lost-write-reply' else 1)
+
+
+def test_patch_excel_literals_round_trip_to_delta(spark, patch_table, tmp_path):
+    cells = json.loads((ROOT/'1. bronze ingestion/bronze post patch ingest.ipynb').read_bytes())['cells']
+    reader = (ROOT/'utils/post_patch.py').read_text(encoding='utf-8')
+    assert any(reader in ''.join(c['source']) for c in cells)
+    path = tmp_path / 'patch.xlsx'
+    rows = [(POST_A, LINK_A, 'NA', 'None'), (POST_B, None, 'NULL', 'N/A'), ('https://example.test/c', None, None, ' ')]
+    pd.DataFrame(rows, columns=patch.PATCH_COLUMNS).to_excel(path, index=False)
+    patch.write_post_patch(spark, patch_table, patch.read_patch_sheet(path))
+    # The same text in a URL must neither create a post nor overwrite its known link.
+    for source, link in [('N/A', None), (POST_A, 'None')]:
+        pd.DataFrame([(source, link, 'Revised', None)], columns=patch.PATCH_COLUMNS).to_excel(path, index=False)
+        frame = patch.read_patch_sheet(path)
+        with pytest.raises(patch.PatchInputError):
+            patch.write_post_patch(spark, patch_table, frame, before_write=lambda: pytest.fail('Unexpected patch write'))
+    assert [(r.true_url, r.title, r.content) for r in spark.table(patch_table).orderBy('post_url').collect()] == [
+        (LINK_A, 'NA', 'None'), (None, 'NULL', 'N/A'), (None, None, None)]

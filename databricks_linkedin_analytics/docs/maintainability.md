@@ -36,8 +36,8 @@ does not itself make partial effects replayable.
 
 Unit tests inspect parsing and resource contracts; local Spark/Delta tests execute
 actual notebook and dashboard logic, including lost acknowledgements and different
-SQL namespaces. CI runs both suites. Credentialed bundle validation is conditional
-and can be skipped; a green PR is not evidence of native validation or deployment.
+SQL namespaces. Public CI runs both suites without workspace access.
+Perform [workspace validation and deployment](quickstart.md) separately using your own settings.
 See the [workflow](../../.github/workflows/ci_cd_bundle.yml) and
 [target regression](../tests/integration/test_dashboard_grain.py).
 

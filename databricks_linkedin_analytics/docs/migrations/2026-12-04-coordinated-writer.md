@@ -18,6 +18,11 @@ Each job explicitly allows one run and enables queueing. All task retries and
 serverless auto-optimization are disabled. No claim is made that a queue delivers
 every file exactly once or bounds its waiting time.
 
+A read-only profile check runs before the claim. A blank, unsupported or
+unchanged example profile stops the job without touching the control row.
+Set the private profile to the name used in the export filenames and start
+a new run. The claim and completion tasks receive no profile name.
+
 The [control row](../../src/linkedin_analytics_jobs/utils/pipeline_guard.py) moves
 from READY or COMPLETE to RUNNING using its recorded job ID, run ID, state and
 revision as a conditional update. Completion requires the same active owner.
@@ -36,7 +41,10 @@ completion is the final task after every dependency succeeds.
    new defaults do not authorize enabling triggers. Keep candidate inputs/outputs
    separate from live data; create and verify every pending/processed/errors folder
    and intentionally initialized source table. Missing sources must not be replaced
-   with empty tables merely to get a run to pass.
+   with empty tables merely to get a run to pass. Every claim checks the
+   [three bronze metadata inputs](2026-12-04-metadata-source-availability.md)
+   before changing the control row or dispatching any writer. Restore missing
+   sources before retrying. A preflight refusal alone requires no control reset.
 3. Bind one dedicated Delta control table in the bronze schema to the actual
    coordinator job ID. It must have exactly these columns and one row:
 
@@ -59,9 +67,12 @@ completion is the final task after every dependency succeeds.
 4. Validate all configured destinations, schemas and key uniqueness. Required
    widgets in active notebooks now refuse missing/invalid values rather than using
    default destinations. Metadata patch targets require exactly post_url, true_url,
-   title and content as strings with distinct nonempty source URLs. Missing patch
-   cells preserve known values; field deletion and source-authority ordering are
-   not inferred. Reconcile legacy inferred float/extra-column patch tables into a
+   title and content as strings with distinct nonempty source URLs. Reject
+   whitespace within or around URLs in both the workbook and target before
+   merging. An empty or whitespace-only optional cell counts as missing and
+   preserves a known target value. On matched rows, an existing whitespace-only
+   optional field is treated as unknown. Nonblank title and body text retain
+   their spacing. Reconcile legacy inferred float/extra-column patch tables into a
    reviewed candidate using original XLSX evidence.
 5. Exercise simultaneous requests from all four dispatchers and verify exactly
    one coordinator run writes at a time. Check queued/failing/canceled/expired

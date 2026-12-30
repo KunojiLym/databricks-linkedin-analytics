@@ -7,11 +7,17 @@ bronze through dashboard work. Dispatchers do not write data.
 
 ## Execution contract
 
-The coordinator queues runs with explicit max_concurrent_runs = 1. It first
-claims an operator-initialized Delta control row, then runs historical, daily,
-post and patch ingestion in that order. All four silver tasks wait for bronze
-completion; gold waits for every silver task; dashboard refresh waits for gold.
-The final task marks the control row complete only after dashboard success.
+The coordinator queues one active run at a time (`max_concurrent_runs = 1`).
+
+1. The read-only [profile check](../src/linkedin_analytics_jobs/0.%20orchestration/check%20profile.ipynb)
+   rejects blank, unsupported or unchanged example names before any claim.
+2. The claim task validates destination settings and checks the
+   [three metadata sources](migrations/2026-12-04-metadata-source-availability.md)
+   before marking the initialised Delta control row `RUNNING`.
+3. Bronze processes historical, daily, single-post and patch workbooks in order.
+   All four silver tasks wait for bronze. Gold waits for silver.
+4. After gold and the dashboard refresh succeed, the final task marks the
+   control row `COMPLETE`.
 
 Every arrival requests a scan of all four pending folders. This deliberately
 trades selective work for a single managed writer boundary. Requests may be

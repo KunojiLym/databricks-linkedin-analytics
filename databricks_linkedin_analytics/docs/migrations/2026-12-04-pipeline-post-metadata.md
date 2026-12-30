@@ -16,13 +16,22 @@ conflicting publication timestamps instead of choosing an arbitrary snapshot.
 
 ## Current-workbook identity seeding
 
-Daily ingestion seeds the posts table once from the union of both reviewed
-TOP POSTS blocks in the workbook being processed. Engagement-only identities and
-complementary publication dates are included; empty blocks do not erase existing
-post metadata. This step follows staging writes and precedes the confirmed archive
-move. A failed or uncertain metadata write leaves the input available for
-reconciliation; the inserts are idempotent under the existing exclusive-writer
-requirement. The writes and file move are not one transaction.
+Before the first write for each daily workbook, the notebook combines both
+TOP POSTS rankings and matches posts by exact URL. If the incoming and stored
+publication dates are both known and disagree, the task stops with the new
+file still pending. Review the source dates before resuming. Earlier workbooks
+in the run may already have been processed.
+
+The posts table is insert-only. If the first workbook supplies no publication
+date for a URL, that date stays null. For example, if later workbooks report
+12 October and then 11 October, neither date conflicts with the stored null.
+The check compares each workbook with the posts table, so it cannot detect
+this disagreement between later reports.
+
+The notebook inserts new posts after the staging writes and before the archive
+move. Engagement-only posts and complementary dates are included. Empty rankings
+leave existing metadata intact. Inserts can be replayed under the existing
+exclusive-writer requirement. The writes and file move remain separate operations.
 
 The daily task requires an explicit `BRONZE_POSTS_TABLE` parameter, wired from the
 bundle's `bronze_post_metadata_table` variable. Missing or invalid values refuse

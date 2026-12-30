@@ -85,20 +85,18 @@ def resolve_pipeline_posts(spark, posts_table, patch_table):
           for name in ('link', 'title', 'content')])
 
 
-def seed_pipeline_posts(spark, posts_table, observations):
-    """Insert new observed posts with unknown enrichment; retain existing rows.
+class PostDateConflict(ValueError):
+    """The same post URL has two known publication dates."""
 
-    Source provenance is chosen deterministically from one observed row. It is
-    not an acquisition timestamp. No HTTP client or HTML parsing is involved.
-    """
+
+def prepare_pipeline_posts(spark, posts_table, observations):
+    """Validate both rankings against existing posts before any daily write."""
     from pyspark.sql import functions as F, Window
-    from delta.tables import DeltaTable
 
     normalized = _post_rows(observations)
-    dates = _collapse_post_rows(normalized, 'impressions observations').select('post_url', 'post_publish_date')
-    exists = spark.catalog.tableExists(posts_table)
+    dates = _collapse_post_rows(normalized, 'ranked observations').select('post_url', 'post_publish_date')
     target_types = dict(POSTS_TYPES)
-    if exists:
+    if spark.catalog.tableExists(posts_table):
         target = spark.table(posts_table)
         target_types = {field.name: field.dataType.simpleString() for field in target.schema}
         required = {'post_url', 'post_publish_date', 'link', 'title', 'content'}
@@ -116,11 +114,9 @@ def seed_pipeline_posts(spark, posts_table, observations):
         if dates.alias('s').join(current.alias('t'), 'post_url').where(
                 F.col('s.post_publish_date').isNotNull() & F.col('t.post_publish_date').isNotNull()
                 & (F.col('s.post_publish_date') != F.col('t.post_publish_date'))).limit(1).count():
-            raise ValueError('Changed publication date requires review')
+            raise PostDateConflict('Changed publication date requires review')
     if not dates.limit(1).count():
-        if not exists:
-            spark.createDataFrame([], ', '.join(f'{name} {kind}' for name, kind in POSTS_TYPES.items())).write.format('delta').saveAsTable(posts_table)
-        return 0
+        return None
 
     source_types = {field.name: field.dataType.simpleString() for field in observations.schema}
     provenance_names = ('ingestion_timestamp', 'source_file', 'source_file_timestamp')
@@ -136,7 +132,19 @@ def seed_pipeline_posts(spark, posts_table, observations):
     incoming = dates.join(source, 'post_url')
     for name in ('html_content', 'link', 'title', 'content'):
         incoming = incoming.withColumn(name, F.lit(None).cast(POSTS_TYPES[name]))
-    incoming = incoming.select(*[F.col(name).cast(kind).alias(name) for name, kind in target_types.items()])
+    return incoming.select(*[F.col(name).cast(kind).alias(name) for name, kind in target_types.items()])
+
+
+def write_pipeline_posts(spark, posts_table, incoming):
+    """Insert prepared new identities after staging. Leave existing enrichment intact."""
+    from delta.tables import DeltaTable
+
+    exists = spark.catalog.tableExists(posts_table)
+    if incoming is None:
+        if not exists:
+            spark.createDataFrame([], ', '.join(f'{name} {kind}' for name, kind in POSTS_TYPES.items())).write.format('delta').saveAsTable(posts_table)
+        return 0
+
     if exists:
         inserted = incoming.join(spark.table(posts_table).select('post_url'), 'post_url', 'left_anti').count()
         DeltaTable.forName(spark, posts_table).alias('t').merge(
@@ -145,3 +153,9 @@ def seed_pipeline_posts(spark, posts_table, observations):
         inserted = incoming.count()
         incoming.write.format('delta').saveAsTable(posts_table)
     return inserted
+
+
+def seed_pipeline_posts(spark, posts_table, observations):
+    """Prepare and insert together when no other daily writes need to intervene."""
+    incoming = prepare_pipeline_posts(spark, posts_table, observations)
+    return write_pipeline_posts(spark, posts_table, incoming)

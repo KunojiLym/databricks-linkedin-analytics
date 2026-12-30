@@ -20,7 +20,6 @@ remaining timestamp key as a verified instant or derive a timezone from its type
 
 No bundle variables or pipeline resources change. The configured date dimension
 now reads all five silver sources; verify its runtime identity can read them.
-The personal repository contains no corresponding gold DDL to update.
 
 ## Migration and acceptance
 

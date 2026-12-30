@@ -9,6 +9,40 @@ DAILY_METRICS = {'totals': ('impressions', 'engagements'), 'followers': ('new_fo
 DAILY_PROVENANCE = ('ingestion_timestamp', 'source_file', 'source_file_timestamp')
 
 
+class DailyInputError(ValueError):
+    """Only invalid workbook values may be rejected before the first write."""
+
+
+def _checked_daily_count(value, metric):
+    if pd.isna(value):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (Integral, Real)):
+        raise DailyInputError('Daily metrics must be integer counts or missing')
+    if not isinstance(value, Integral) and (not float(value).is_integer() or abs(value) >= 2**53):
+        raise DailyInputError('Daily count is fractional or an unsafe floating-point value')
+    count = int(value)
+    if not -(2**63) <= count < 2**63:
+        raise DailyInputError('Daily count exceeds bigint range')
+    if metric == 'impressions' and count < 0:
+        raise DailyInputError('Impressions must be nonnegative')
+    if metric == 'members_reached' and count < 0:
+        raise DailyInputError('Members reached must be nonnegative')
+    return count
+
+
+def prepare_daily_sheet(frame, kind):
+    """Validate parsed rows before adding provenance or dispatching any table writes."""
+    metrics = DAILY_METRICS[kind]
+    data = frame.rename(columns=lambda name: str(name).lower().replace(' ', '_'))
+    if data.empty or not data.columns.is_unique or set(data.columns) != {'date', *metrics}:
+        raise DailyInputError('Daily sheet columns differ from the reviewed contract, or input is empty')
+    for metric in metrics:
+        # Keep exact integers even in columns with missing values.
+        values = [_checked_daily_count(value, metric) for value in data[metric]]
+        data[metric] = pd.Series(values, index=data.index, dtype=object)
+    return data
+
+
 def daily_count_frame(spark, frame, kind, schema=None):
     """Missing counts are unknown; reject schema drift and lossy numeric casts."""
     from pyspark.sql.types import DateType, LongType, StringType, StructField, StructType, TimestampType
@@ -18,7 +52,7 @@ def daily_count_frame(spark, frame, kind, schema=None):
     metrics = DAILY_METRICS[kind]
     columns = ('date',) + metrics + DAILY_PROVENANCE
     if not frame.columns.is_unique or set(frame.columns) != set(columns) or frame.empty:
-        raise ValueError('Daily count columns differ from the reviewed contract, or input is empty')
+        raise DailyInputError('Daily count columns differ from the reviewed contract, or input is empty')
     if schema is None:
         schema = StructType([StructField(c, DateType() if c == 'date' else
                            LongType() if c in metrics else StringType() if c == 'source_file' else TimestampType(), True)
@@ -38,26 +72,14 @@ def daily_count_frame(spark, frame, kind, schema=None):
         for f, value in zip(schema, values):
             if f.name == 'date':
                 if pd.isna(value) or not isinstance(value, (date, datetime, pd.Timestamp)):
-                    raise ValueError('Daily counts require parsed dates')
+                    raise DailyInputError('Daily counts require parsed dates')
                 stamp = pd.Timestamp(value)
                 if stamp.tzinfo is not None or stamp != stamp.normalize() or stamp in dates:
-                    raise ValueError('Daily counts require unique timezone-free daily dates')
+                    raise DailyInputError('Daily counts require unique timezone-free daily dates')
                 dates.add(stamp)
                 row.append(stamp.date() if isinstance(f.dataType, DateType) else stamp.to_pydatetime().replace(tzinfo=timezone.utc))
             elif f.name in metrics:
-                if pd.isna(value):
-                    row.append(None)
-                    continue
-                if isinstance(value, bool) or not isinstance(value, (Integral, Real)):
-                    raise ValueError('Daily metrics must be integer counts or missing')
-                if not isinstance(value, Integral) and (not float(value).is_integer() or abs(value) >= 2**53):
-                    raise ValueError('Daily count is fractional or an unsafe floating-point value')
-                count = int(value)
-                if not -(2**63) <= count < 2**63:
-                    raise ValueError('Daily count exceeds bigint range')
-                if kind == 'discovery' and count < 0:
-                    raise ValueError('Members reached must be nonnegative')
-                row.append(count)
+                row.append(_checked_daily_count(value, f.name))
             elif f.name == 'source_file':
                 if not isinstance(value, str) or not value.strip():
                     raise ValueError('Daily counts require source filename provenance')
@@ -95,6 +117,8 @@ def write_daily_counts(spark, table, frame, kind, *, before_write=None):
         raise ValueError('Daily count target contains missing or non-daily keys')
     if existing.groupBy('date').count().where('count > 1').limit(1).count():
         raise ValueError('Daily count target contains duplicate dates')
+    if kind == 'totals' and existing.where('impressions < 0').limit(1).count():
+        raise ValueError('Daily totals target contains negative impressions; migration required')
     if kind == 'discovery' and existing.where('members_reached < 0').limit(1).count():
         raise ValueError('Discovery target contains negative counts; migration required')
     metrics = DAILY_METRICS[kind]

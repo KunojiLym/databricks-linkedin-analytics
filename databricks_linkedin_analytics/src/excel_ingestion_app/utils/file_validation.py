@@ -36,7 +36,7 @@ class FilenameValidator:
 
         # Legacy: Content_{date}_{date}_{ProfileNoSpaces}.xlsx
         content_pattern = (
-            r'^Content_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_[a-zA-Z0-9_]+\.xlsx$'
+            r'^Content_(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})_[a-zA-Z0-9_.-]+\.xlsx$'
         )
         match = re.fullmatch(content_pattern, self.filename)
         if match:

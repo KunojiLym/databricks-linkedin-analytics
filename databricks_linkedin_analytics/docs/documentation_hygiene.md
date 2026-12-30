@@ -32,8 +32,8 @@
 - When renaming files, update any doc links and add a changelog entry.
 
 ## Secrets and local overrides
-- If you maintain a local `.databricks/bundle/<target>/variable-overrides.json`, ensure it does not contain secrets or long-lived tokens. Prefer using Databricks Secrets or CI secrets for sensitive values.
-- Add `.databricks/bundle/*/variable-overrides.json` to your personal or repository `.gitignore` if you keep local overrides for development convenience.
+- The [local override file](quickstart.md#private-development-settings) is ignored by Git and stores plain text. Keep credentials and tokens out of it.
+- Use synthetic data in examples. Remove real filenames, workspace identifiers and personal values from logs, screenshots and notebook outputs before sharing.
 
 ## Configuration
 - Bundle and resource configuration is defined in `databricks_linkedin_analytics/databricks.yml` and `databricks_linkedin_analytics/resources/*.yml`.

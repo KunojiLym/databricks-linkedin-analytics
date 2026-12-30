@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-30 — Public CI and private deployment
+
+- Keep v1 post snapshot IDs stable on replay while matching the spacing in current filenames. The upload app now accepts periods and hyphens in legacy profile names.
+- Explain empty rankings in the standalone walkthrough, missing publication dates and the change from separate jobs to one coordinated writer.
+
+- Check publication dates against earlier posts before writing a daily workbook. A conflicting date for the same URL leaves the workbook pending for review.
+- Preserve profile spacing in current export filenames. Clarify the standalone notebook sequence and link all 12 [blog entries](databricks_linkedin_analytics/docs/mapping.yml) to their project files.
+- Check that public CI invokes both test suites, including the integration command.
+
+- Public CI runs unit and local Spark/Delta tests. Each developer validates and deploys privately with [their own workspace settings](databricks_linkedin_analytics/docs/quickstart.md).
+- Replaced personal examples with synthetic data and reduced identifying details in ingestion messages.
+- Cached Python dependencies and Delta JARs while keeping the root and bundle project builds in CI.
+- Documented catalog prerequisites and [standalone POC setup](databricks_linkedin_analytics/docs/data_sources.md#standalone-poc). The preview keeps its own schema and replaying a post with no Highlights updates the same undated row. Only the POC needs Beautiful Soup for HTML lookups.
+
+- Support both LinkedIn workbook layouts, month-first dates, integer text, signed engagements and typed post times. See [data sources](databricks_linkedin_analytics/docs/data_sources.md).
+- Read widget values consistently, confirm rejected-file moves and stop on catalog or storage failures. Ignore blank patch updates and require HTTP or HTTPS links in post and patch URL fields.
+- Check all three metadata sources before admitting a run. See [first-time setup and recovery](databricks_linkedin_analytics/docs/migrations/2026-12-04-metadata-source-availability.md).
+
+- Validate report dates before daily and historical writes. Preserve signed follower counts and stop on stored negative impressions.
+- Check calendar dates and profile names consistently. Reject invalid post identities before archival and convert explicit clock offsets to UTC.
+- Check all required worksheets before writing counts. Reject unsupported post timezone labels and retain UTC conversion for explicit offsets.
+- Allow compound destination names such as `post_updates` while rejecting standalone SQL keywords.
+- Parse all imported sheets from one captured copy of each LinkedIn export. Reject errors and formulas in imported rows, skip unused headings and keep literal text. Manual patches can use saved formula results.
+- Show the failing worksheet or step when rejecting a file. See the [landing folders and troubleshooting guide](databricks_linkedin_analytics/docs/ingestion.md).
+- Use each workbook’s own publication date and time in the [POC](databricks_linkedin_analytics/src/linkedin_analytics_jobs/0.%20poc/linkedin_pipeline_poc.ipynb).
+- Check the export profile and configured bronze and silver destinations before claiming a run.
+- Clarify [first installation](databricks_linkedin_analytics/docs/quickstart.md) when monitor sources do not yet exist.
+
 ## 2026-12-04 — Ranked-post projections
 
 - Refuse replacement in the daily upload app, reject unsafe paths and missing destination configuration, and stop on uncertain acknowledgements; distinguish landing from processing. See [upload acceptance](databricks_linkedin_analytics/docs/migrations/2026-12-04-upload-custody.md). Align the contribution roadmap and optional Genie guidance with implemented data grains and remaining native gates.

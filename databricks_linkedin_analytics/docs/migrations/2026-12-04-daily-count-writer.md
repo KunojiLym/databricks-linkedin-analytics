@@ -21,6 +21,17 @@ encoding; this is not evidence about the timezone of LinkedIn publication times.
 Extra/missing columns, other count types, duplicate/null/non-daily keys and
 lossy numeric inputs refuse instead of being cast or evolved implicitly.
 Both workbook readers use object dtype before explicit typed conversion.
+The readers accept numeric cells and unformatted decimal integer text. Retain
+signed engagements and new follower counts, including integer text. Reject
+negative impressions and reach. Check existing totals for negative impressions
+before merging even a partial update. Reconcile affected records against
+retained source evidence before replay.
+Dates may be Excel dates, ISO dates or month-first LinkedIn M/D/YYYY strings.
+
+Both readers validate the required columns and values of both dated worksheets
+before the first write for each workbook. The daily reader also parses DISCOVERY
+and TOP POSTS before dispatch. A numeric fraction and its text representation
+follow the same rejection path. Target checks still run at each destination.
 
 These tables are current-value projections, not immutable source history. A row
 can combine counts from different exports. Row provenance identifies the latest
@@ -52,8 +63,10 @@ wins; no source-version ordering or simultaneous-writer guarantee is claimed.
 After any write may have begun, a later failure stops the notebook with the input
 left in place for reconciliation. The handler does not relabel that input as an
 untouched parse failure in errors. A false or lost processed-move result also
-stops; inspect both paths and every destination before retrying. Count validation runs before the write marker is set. If no earlier output was
-attempted, parse/count validation errors follow the existing errors-folder route.
+stops. Inspect both paths and every destination before retrying. Before any
+write, only identified workbook format and input errors qualify for a move to
+the errors folder. A failed or unconfirmed move stops the job. Catalog, I/O,
+permissions, duplicate target keys and target schema errors require reconciliation.
 If a prior output may already have committed (for example DISCOVERY before totals),
 the same validation failure retains the input for whole-file reconciliation.
 

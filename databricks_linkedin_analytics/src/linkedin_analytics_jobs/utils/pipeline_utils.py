@@ -1,5 +1,4 @@
 import re
-from datetime import datetime
 from typing import Optional, Tuple
 
 from pyspark.sql import functions as F, DataFrame
@@ -7,8 +6,9 @@ from pyspark.sql.functions import col, sequence, explode, min as spark_min, max 
 
 _FORBIDDEN_PATTERNS = [
     r'--', r';', r"'", r'\"', r'/\*', r'\*/', r'xp_', r'char\(', r'nchar\(', r'varchar\(',
-    r'alter', r'drop', r'insert', r'delete', r'update', r'select',
-    r'create', r'exec', r'union', r'or', r'and',
+    # Reject standalone keywords while allowing identifiers such as post_updates.
+    r'\balter\b', r'\bdrop\b', r'\binsert\b', r'\bdelete\b', r'\bupdate\b', r'\bselect\b',
+    r'\bcreate\b', r'\bexec\b', r'\bunion\b', r'\bor\b', r'\band\b',
 ]
 
 
@@ -18,31 +18,28 @@ def remove_spaces(name: str) -> str:
 
 
 def ensure_spaces(name: str) -> str:
-    """Ensure profile name has spaces for AggregateAnalytics_/SinglePostAnalytics_ filenames."""
-    compact = remove_spaces(name.strip())
-    if not compact:
-        return name.strip()
-    return re.sub(r'(?<!^)(?=[A-Z])', ' ', compact)
+    """Keep explicit spacing for current exports. Infer word breaks only for compact input."""
+    name = name.strip()
+    if ' ' in name:
+        return name
+    return re.sub(r'(?<!^)(?=[A-Z])', ' ', name)
 
 
 def profile_name_variants(profile: str) -> Tuple[str, str]:
     """
     Return (spaced, compact) filename variants for a profile name.
 
-    Accepts either 'Your Profile Name Here' or 'YourProfileNameHere' (or any equivalent spacing).
+    Use the spelling in the current export, e.g. 'Alex McDonald'. The legacy
+    filename omits spaces. Compact input such as 'AlexPatel' is still supported.
     """
-    compact = remove_spaces(profile.strip())
-    spaced = ensure_spaces(compact)
-    return spaced, compact
+    spaced = ensure_spaces(profile)
+    return spaced, remove_spaces(spaced)
 
 
 def _check_forbidden_patterns(value: str, parameter_key: str) -> None:
     for pattern in _FORBIDDEN_PATTERNS:
         if re.search(pattern, value, re.IGNORECASE):
-            raise ValueError(
-                f"Potentially dangerous value for {parameter_key}: {value} "
-                f"(pattern matched: {pattern})"
-            )
+            raise ValueError(f"Potentially dangerous value for {parameter_key}")
 
 
 def get_valid_profile_name(value: str, parameter_key: str = "LINKEDIN_PROFILE_NAME") -> str:
@@ -52,24 +49,23 @@ def get_valid_profile_name(value: str, parameter_key: str = "LINKEDIN_PROFILE_NA
     Accepts either spaced or compact forms (e.g. 'Your Profile Name Here' or 'YourProfileNameHere').
     Returns the canonical spaced form used for new-format filenames.
     """
-    if not value:
+    if not isinstance(value, str) or not value.strip():
         raise ValueError(f"Empty value for {parameter_key}")
     if not re.fullmatch(r'[A-Za-z0-9 _.\-]+', value.strip()):
-        raise ValueError(f"Invalid characters in {parameter_key}: {value}")
-    _check_forbidden_patterns(value.strip(), parameter_key)
+        raise ValueError(f"Invalid characters in {parameter_key}")
     spaced, _compact = profile_name_variants(value)
     return spaced
 
 
 def _parse_iso_dates(date_start: str, date_end: str, require_same_dates: bool) -> bool:
+    from datetime import date
+
     try:
-        d1 = datetime.strptime(date_start, '%Y-%m-%d')
-        d2 = datetime.strptime(date_end, '%Y-%m-%d')
+        d1 = date.fromisoformat(date_start)
+        d2 = date.fromisoformat(date_end)
     except ValueError:
         return False
-    if require_same_dates and d1 != d2:
-        return False
-    return True
+    return d1 == d2 if require_same_dates else d1 <= d2
 
 
 def match_content_filename(
@@ -155,7 +151,7 @@ def get_valid_parameter_value(parameter_value: str, parameter_key: str = "parame
 
     # Parameter_value must be a string with only alphanumeric characters and underscores
     if not re.fullmatch(r'[a-zA-Z0-9_]+', parameter_value):
-        raise ValueError(f"Invalid characters in {parameter_key}: {parameter_value}")
+        raise ValueError(f"Invalid characters in {parameter_key}")
     
     _check_forbidden_patterns(parameter_value, parameter_key)
     return parameter_value

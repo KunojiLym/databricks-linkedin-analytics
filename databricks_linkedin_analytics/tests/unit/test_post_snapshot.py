@@ -9,6 +9,24 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+@pytest.mark.parametrize('configured,stored', [
+    ('Alex McDonald', 'Alex Mc Donald'),
+    ('AlexMcDonald', 'Alex Mc Donald'),
+    ('Anne-Marie Lee', 'Anne- Marie Lee'),
+    ('Hana de Silva', 'Hanade Silva'),
+    ('Alex Patel', 'Alex Patel'),
+])
+def test_replay_keeps_v1_profile_spelling(configured, stored):
+    assert module.snapshot_profile_v1(configured) == stored
+
+
+def test_snapshot_replay_matches_the_original_v1_key():
+    # Fixture generated before the filename spelling fix, with the same input bytes.
+    profile = module.snapshot_profile_v1('Alex McDonald')
+    replay = module.post_snapshot_metadata(b'original workbook', profile)
+    assert replay['snapshot_id'] == 'post-v1:3d6477e88212bbd600ba8ada82da54b05bfa1dad4d23d7e1a288e7f5f24ec203'
+
+
 def test_snapshot_identity_follows_bytes_and_profile_not_file_name_or_mtime(tmp_path):
     original = tmp_path / 'first.xlsx'
     duplicate = tmp_path / 'renamed.xlsx'

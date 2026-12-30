@@ -37,6 +37,17 @@ def test_lossy_count_refuses(value):
     with pytest.raises(ValueError): convert(frame(value))
 
 
+def test_impressions_refuse_negative_counts_without_rejecting_signed_engagements_or_followers():
+    with pytest.raises(module.DailyInputError, match='Impressions must be nonnegative'):
+        convert(frame(-1))
+    data = frame(0)
+    data['engagements'] = -1
+    assert convert(data)[0][0][1:3] == (0, -1)
+    followers = data.drop(columns='impressions').rename(columns={'engagements': 'new_followers'})
+    spark = SimpleNamespace(createDataFrame=lambda rows, schema: rows)
+    assert module.daily_count_frame(spark, followers, 'followers')[0][1] == -1
+
+
 @pytest.mark.parametrize('problem', ['extra-column', 'missing-column', 'duplicate-column', 'empty', 'duplicate-date',
                                     'date-time', 'date-zone', 'date-string', 'missing-date', 'naive-provenance', 'missing-file'])
 def test_invalid_schema_dates_and_provenance_refuse(problem):
@@ -66,3 +77,15 @@ def test_discovery_writer_requires_nonnegative_nullable_bigint(value):
         rows,schema = module.daily_count_frame(spark,data,'discovery')
         assert rows[0][1] == value
         assert schema['members_reached'].dataType.simpleString() == 'bigint'
+
+
+def test_prepared_sheets_preserve_signed_exact_counts_and_unknowns():
+    dates = pd.to_datetime(['2025-10-01', '2025-10-02'])
+    counts = pd.DataFrame({'Date': dates, 'Impressions': [0, 1],
+                           'Engagements': pd.Series([-(2**53 + 1), None], dtype=object)})
+    totals = module.prepare_daily_sheet(counts, 'totals')
+    assert totals['engagements'].tolist() == [-(2**53 + 1), None]
+    assert totals['impressions'].tolist() == [0, 1]
+    followers = module.prepare_daily_sheet(
+        pd.DataFrame({'Date': dates, 'New followers': [-2, 0]}), 'followers')
+    assert followers['new_followers'].tolist() == [-2, 0]

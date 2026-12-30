@@ -1,15 +1,18 @@
 # Ranked-post projection migration — 4 December 2026
 
 The previous TOP POSTS path dropped any row with a missing field, skipped empty
-staging writes and left old silver rows on replay. Public consolidation also
-estimated an "others" count from ranked lists; the personal notebook discarded
-URLs sharing a canonical link. None of those operations establishes coverage or
-identity equivalence.
+staging writes and left old silver rows on replay. Consolidation also
+estimated an "others" count from partial rankings. Keep each source URL distinct,
+even where multiple posts share a canonical link.
 
 ## Candidate behavior
 
 The shared ranked_posts.py helper accepts the reviewed seven-column, two-block
-layout. Entirely empty rows are omitted; populated rows retain nullable dates and
+layout. Both publication date headings must use the same spelling, either
+`Post publish date` or `Post Publish Date`. Exact integer text and numeric
+counts are accepted. Engagements can be negative. Retain the observed value
+for review without inferring its cause. Impressions must be nonnegative.
+Entirely empty rows are omitted and populated rows retain nullable dates and
 counts. Missing/invalid URLs, duplicate URLs within a ranking, conflicting known
 publication dates, unsafe counts, populated separators and unreviewed layouts
 refuse. XLSX reads use object dtype. Calendar dates accept Excel dates, ISO dates
@@ -56,11 +59,7 @@ capacity and retention policy backed by independent recovery evidence.
    estimated "others" rows remain. The dashboard no longer turns missing changes
    into zero; rates refuse incomplete paired counts or a zero denominator. Observed
    sums still do not establish complete activity coverage.
-5. Personal deployment: the repository only refreshes gold.linkedin.daily_statistics;
-   its creation DDL is absent. Capture and review that live DDL and dashboard queries
-   before accepting downstream NULL/empty semantics. The shared silver fix alone
-   does not establish personal dashboard acceptance.
-6. Verify permissions, representative dashboards and interrupted-run recovery in
+5. Verify permissions, representative dashboards and interrupted-run recovery in
    Databricks before activation. Restore code and reviewed table/view versions
    together if rollback is needed; preserve candidate evidence before rollback.
 
@@ -97,9 +96,7 @@ with the projection. Conflicting state writers, malformed matching receipts and
 uncertain target/source changes stop for reconciliation. This does not replace
 cross-job writer coordination or a durable acquisition/file-completion ledger.
 
-Personal metadata seeding reads only the impressions/engagements stages for inputs
-successfully written and routed in the current run. Retained older stages, including
-legacy schemas, do not enter that union. The reference daily-ingestion path now
+Daily ingestion now
 seeds directly from both ranking blocks of the current workbook before its confirmed
 archive move; the post job no longer scans retained stages. Review explicit original
 workbooks for historical metadata backfill. Native scale/permissions, source ordering

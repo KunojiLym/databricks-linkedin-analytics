@@ -37,7 +37,7 @@ def notebook_namespace(name, spark, table, kind, frame):
         if cell.startswith('# Embedded daily count writer'):
             assert cell.endswith(UTIL.read_text(encoding='utf-8'))
             exec(compile(cell, str(UTIL), 'exec'), ns)
-    ingest = next(c for c in cells if '# 3. execute the ingestion' in c and 'followers_df' in c)
+    ingest = next(c for c in cells if 'def mark_commit_attempted' in c)
     tree = ast.parse(ingest)
     marker = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'mark_commit_attempted')
     exec(compile(ast.Module(body=[marker], type_ignores=[]), name, 'exec'), ns)
@@ -66,7 +66,7 @@ def test_actual_notebook_partial_export_preserves_known_counts(spark, name, kind
         spark.sql('DROP TABLE IF EXISTS '+table)
 
 
-@pytest.mark.parametrize('problem', ['double-count', 'duplicate-date', 'missing-date', 'non-daily-date'])
+@pytest.mark.parametrize('problem', ['double-count', 'duplicate-date', 'missing-date', 'non-daily-date', 'negative-impressions'])
 def test_existing_ambiguous_target_refuses_without_mutation(spark, problem):
     spec = importlib.util.spec_from_file_location('daily_write_delta_tested', UTIL)
     module = importlib.util.module_from_spec(spec)
@@ -75,13 +75,23 @@ def test_existing_ambiguous_target_refuses_without_mutation(spark, problem):
     try:
         original = input_frame('totals')
         source = module.daily_count_frame(spark, original, 'totals')
+        revision = input_frame('totals', True)
         if problem == 'double-count': source = source.withColumn('impressions', source.impressions.cast('double'))
+        elif problem == 'negative-impressions':
+            # A partial revision would retain the invalid stored counts through coalesce.
+            source = source.withColumn('impressions', -source.impressions)
+            revision['impressions'] = None
+            revision.loc[0, 'engagements'] = -1
         elif problem == 'duplicate-date': source = source.unionByName(source)
         elif problem == 'missing-date': source = source.selectExpr('CAST(NULL AS DATE) AS date', *[c for c in source.columns if c != 'date'])
         elif problem == 'non-daily-date': source = source.selectExpr("CAST('2025-10-01 12:00:00' AS TIMESTAMP) AS date", *[c for c in source.columns if c != 'date'])
         source.write.format('delta').saveAsTable(table)
         before = spark.table(table).collect()
-        with pytest.raises(ValueError): module.write_daily_counts(spark, table, input_frame('totals', True), 'totals')
+        dispatch = []
+        expected = 'negative impressions' if problem == 'negative-impressions' else None
+        with pytest.raises(ValueError, match=expected):
+            module.write_daily_counts(spark, table, revision, 'totals', before_write=lambda: dispatch.append(True))
+        assert not dispatch
         assert spark.table(table).collect() == before
     finally:
         spark.sql('DROP TABLE IF EXISTS '+table)

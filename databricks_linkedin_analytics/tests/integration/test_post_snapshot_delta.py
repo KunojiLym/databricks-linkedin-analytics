@@ -1,11 +1,16 @@
 """Real local Spark/Delta behavior with synthetic records; no Databricks login."""
 
-from datetime import datetime, timezone
+import ast
+from datetime import date, datetime, timezone
 import importlib.util
+from importlib.metadata import version
+import json
 from pathlib import Path
 import uuid
+from zipfile import BadZipFile, ZipFile
 
 from delta import configure_spark_with_delta_pip
+from delta.tables import DeltaTable
 from pyspark.sql import SparkSession
 import pytest
 
@@ -13,6 +18,34 @@ path = Path(__file__).resolve().parents[2] / 'src/linkedin_analytics_jobs/utils/
 spec = importlib.util.spec_from_file_location('post_snapshot_delta_tested', path)
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+
+
+def _cached_delta_jars(directory):
+    """Use the complete runtime for the installed Delta version or let Ivy resolve it."""
+    delta = version('delta-spark')
+    # Spark 3.5 uses Scala 2.12. Ivy prefixes filenames with the group ID,
+    # while a local copy from Maven may have the plain artifact filename.
+    runtime = (
+        ('io.delta', 'delta-spark_2.12', 'delta-spark', delta),
+        ('io.delta', 'delta-storage', 'delta-storage', delta),
+        ('org.antlr', 'antlr4-runtime', 'ANTLR 4 Runtime', '4.9.3'),
+    )
+    jars = []
+    for group, artifact, title, expected in runtime:
+        name = f'{artifact}-{expected}.jar'
+        path = directory / f'{group}_{name}'
+        if not path.is_file():
+            path = directory / name
+        try:
+            with ZipFile(path) as jar:
+                manifest = jar.read('META-INF/MANIFEST.MF').splitlines()
+        except (OSError, BadZipFile, KeyError):
+            return []
+        if (f'Implementation-Title: {title}'.encode() not in manifest or
+                f'Implementation-Version: {expected}'.encode() not in manifest):
+            return []
+        jars.append(path)
+    return jars
 
 
 @pytest.fixture(scope='module')
@@ -27,8 +60,8 @@ def spark(tmp_path_factory):
                .config('spark.sql.warehouse.dir', str(root / 'warehouse'))
                .config('spark.sql.extensions', 'io.delta.sql.DeltaSparkSessionExtension')
                .config('spark.sql.catalog.spark_catalog', 'org.apache.spark.sql.delta.catalog.DeltaCatalog'))
-    cached = list((Path.home() / '.ivy2/jars').glob('*.jar'))
-    if any('delta-spark' in p.name for p in cached):
+    cached = _cached_delta_jars(Path.home() / '.ivy2/jars')
+    if cached:
         builder = builder.config('spark.jars', ','.join(map(str, cached)))
     else:
         builder = configure_spark_with_delta_pip(builder)
@@ -47,6 +80,27 @@ def table(spark):
         yield name
     finally:
         spark.sql(f'DROP TABLE IF EXISTS {name}')
+
+
+def test_delta_cache_requires_matching_runtime_and_ignores_other_jars(tmp_path):
+    def write_jar(name, title, release):
+        path = tmp_path / name
+        with ZipFile(path, 'w') as jar:
+            jar.writestr('META-INF/MANIFEST.MF', f'Implementation-Title: {title}\r\nImplementation-Version: {release}\r\n')
+        return path
+
+    delta = version('delta-spark')
+    assert not _cached_delta_jars(tmp_path)
+    spark_jar = write_jar(f'io.delta_delta-spark_2.12-{delta}.jar', 'delta-spark', delta)
+    antlr = write_jar('org.antlr_antlr4-runtime-4.9.3.jar', 'ANTLR 4 Runtime', '4.9.3')
+    write_jar('io.delta_delta-storage-0.1.jar', 'delta-storage', '0.1')
+    assert not _cached_delta_jars(tmp_path)
+    storage = write_jar(f'io.delta_delta-storage-{delta}.jar', 'delta-storage', '0.1')
+    assert not _cached_delta_jars(tmp_path)  # Right filename, wrong manifest.
+    write_jar(storage.name, 'delta-storage', delta)
+    assert _cached_delta_jars(tmp_path) == [spark_jar, storage, antlr]
+    storage.write_bytes(b'incomplete archive')
+    assert not _cached_delta_jars(tmp_path)
 
 
 def record(raw=b'original', profile='Profile'):
@@ -173,7 +227,8 @@ def test_pipeline_metadata_refuses_unreviewed_conflicts(spark, metadata_tables, 
 
 def test_post_seed_replay_preserves_pipeline_metadata_and_refuses_date_revision(spark, metadata_tables):
     posts, patches = metadata_tables
-    existing = [('one', datetime(2025, 10, 1), 'raw HTML', 'known-link', 'known-title', 'known-body')]
+    # This synthetic midnight belongs to the Spark session's UTC calendar day.
+    existing = [('one', datetime(2025, 10, 1, tzinfo=timezone.utc), 'raw HTML', 'known-link', 'known-title', 'known-body')]
     spark.createDataFrame(existing, 'post_url string, post_publish_date timestamp, html_content string, link string, title string, content string').write.format('delta').saveAsTable(posts)
     incoming = spark.createDataFrame([('one', '10/1/2025'), ('new', '2025-10-02'), ('new', '2025-10-02')],
                                      'post_url string, post_publish_date string')
@@ -186,6 +241,20 @@ def test_post_seed_replay_preserves_pipeline_metadata_and_refuses_date_revision(
     with pytest.raises(ValueError, match='Changed publication date'):
         metadata.seed_pipeline_posts(spark, posts, revised)
     assert spark.table(posts).count() == 2
+
+
+def test_post_seed_keeps_an_initially_unknown_publication_date(spark, table):
+    url = 'https://example.org/post/1'
+
+    def observe(published):
+        rows = spark.createDataFrame([(url, published)], 'post_url string, post_publish_date date')
+        return metadata.seed_pipeline_posts(spark, table, rows)
+
+    assert observe(None) == 1
+    # Each subsequent report is compared with the original null date.
+    assert observe(date(2026, 10, 12)) == 0
+    assert observe(date(2026, 10, 11)) == 0
+    assert spark.table(table).select('post_url', 'post_publish_date').collect() == [(url, None)]
 
 
 def test_post_seed_creates_explicit_nullable_types_and_refuses_ambiguous_dates(spark, metadata_tables):
@@ -305,3 +374,24 @@ def test_gold_post_ids_remain_distinct_with_missing_or_shared_metadata(spark):
     finally:
         for name in names.values():
             spark.catalog.dropTempView(name)
+
+
+def test_poc_replays_a_post_without_highlights_and_keeps_dated_windows(spark, table):
+    notebook = path.parents[1] / '0. poc/linkedin_pipeline_poc.ipynb'
+    batch = ''.join(json.loads(notebook.read_bytes())['cells'][23]['source'])
+    # Exercise only the actual writer, without running the POC's HTML or file operations.
+    writer = next(n for n in ast.parse(batch).body if isinstance(n, ast.FunctionDef) and n.name == 'upsert_post_details')
+    ns = {'spark': spark, 'DeltaTable': DeltaTable}
+    exec(compile(ast.Module(body=[writer], type_ignores=[]), str(notebook), 'exec'), ns)
+    write = ns['upsert_post_details']
+    stamp = datetime(2025, 9, 7, 15, 40, tzinfo=timezone.utc)
+    record = dict(post_url='https://example.org/post/1', link='https://example.org/story',
+                  post_timestamp=stamp, analytics_date=None, performace_metrics='{}',
+                  demographics_metrics='{}', ingestion_timestamp=stamp,
+                  source_file='first.xlsx', source_file_timestamp=stamp)
+    write(table, record)
+    write(table, dict(record, source_file='replay.xlsx'))
+    end = date(2025, 9, 9)
+    write(table, dict(record, analytics_date=end, source_file='dated.xlsx'))
+    rows = spark.table(table).select('analytics_date', 'source_file').orderBy('analytics_date').collect()
+    assert rows == [(None, 'replay.xlsx'), (end, 'dated.xlsx')]

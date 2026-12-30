@@ -41,7 +41,7 @@ def test_actual_xlsx_reads_preserve_partial_rows_and_empty_layout(tmp_path):
         assert list(result['impressions'].columns) == ['post_url','post_publish_date','impressions']
 
 
-@pytest.mark.parametrize('value',[True, '12', -1, 1.5, float('inf'), float('-inf'), float(2**53), 2**63])
+@pytest.mark.parametrize('value',[True, '12.0', ' 3', '1e3', -(2**63)-1, 1.5, float('inf'), float('-inf'), float(2**53), 2**63])
 def test_invalid_counts_refuse_without_silent_drop(value):
     with pytest.raises(ValueError):
         ranked.parse_ranked_posts(workbook([['https://example.test/one', None, value, None, None, None, None]]))

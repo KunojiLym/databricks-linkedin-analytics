@@ -30,7 +30,7 @@ def test_completely_empty_rows_are_ignored_and_empty_value_column_is_unknown():
     assert module.parse_discovery(only_labels).iloc[0,0] is None
 
 
-@pytest.mark.parametrize('value', [True, '12', -1, 1.5, float('inf'), float(2**53), 2**63])
+@pytest.mark.parametrize('value', [True, '1.2', ' 12', '2e3', '1,200', '-1', -1, 1.5, float('inf'), float(2**53), 2**63])
 def test_invalid_counts_refuse(value):
     with pytest.raises(ValueError): module.parse_discovery(sheet(value))
     with pytest.raises(ValueError): module.parse_discovery(sheet(12, value))
@@ -79,3 +79,18 @@ def test_case_variants_do_not_bypass_duplicate_metric_refusal():
     frame = pd.concat([sheet(),pd.DataFrame([['Members Reached',12]])])
     with pytest.raises(ValueError,match='Duplicate'):
         module.parse_discovery(frame)
+
+
+@pytest.mark.parametrize("header", ["10/2/2025 - 10/2/2025", "10/1/2025 - 10/2/2025", "2/30/2025 - 2/30/2025"])
+def test_discovery_refuses_window_other_than_the_filename_day(header):
+    frame = sheet()
+    frame.iloc[0, 1] = header
+    with pytest.raises(ValueError):
+        module.parse_discovery(frame, report_date=pd.Timestamp("2025-10-01").date())
+
+
+@pytest.mark.parametrize("header", ["Value", None, "10/1/2025 - 10/1/2025", "2025-10-01 - 2025-10-01"])
+def test_discovery_accepts_matching_and_undated_value_columns(header):
+    frame = sheet()
+    frame.iloc[0, 1] = header
+    assert module.parse_discovery(frame, report_date=pd.Timestamp("2025-10-01").date()).iloc[0, 0] == 12

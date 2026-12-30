@@ -7,6 +7,49 @@ and exclusion of direct notebook/repair writers are native acceptance conditions
 import re
 
 
+METADATA_KEYS = ('BRONZE_POSTS_TABLE', 'BRONZE_POST_PATCH_TABLE', 'BRONZE_POST_DETAILS_TABLE')
+
+
+# The notebook also runs without repository imports. A parity test checks
+# these patterns against pipeline_utils and all writer notebook fallbacks.
+_FORBIDDEN_PATTERNS = [
+    r'--', r';', r"'", r'\"', r'/\*', r'\*/', r'xp_', r'char\(', r'nchar\(', r'varchar\(',
+    # Reject standalone keywords while allowing identifiers such as post_updates.
+    r'\balter\b', r'\bdrop\b', r'\binsert\b', r'\bdelete\b', r'\bupdate\b', r'\bselect\b',
+    r'\bcreate\b', r'\bexec\b', r'\bunion\b', r'\bor\b', r'\band\b',
+]
+
+# Every distinct destination binding in the managed bronze and silver tasks.
+# CONTROL_CATALOG and CONTROL_SCHEMA are also the bronze metadata namespace.
+DESTINATION_KEYS = (
+    'LANDING_CATALOG', 'LANDING_SCHEMA', 'LANDING_DAILY_VOLUME', 'LANDING_HISTORICAL_VOLUME',
+    'LANDING_POSTS_VOLUME', 'LANDING_PATCH_VOLUME', 'PENDING_FOLDER', 'PROCESSED_FOLDER',
+    'ERRORS_FOLDER', 'POST_PATCH_SUBFOLDER', 'BRONZE_TOTALS_TABLE', 'BRONZE_FOLLOWERS_TABLE',
+    'BRONZE_DISCOVERY_TABLE', 'BRONZE_IMPRESSIONS_TABLE', 'BRONZE_ENGAGEMENTS_TABLE',
+    'SILVER_CATALOG', 'SILVER_SCHEMA', 'SILVER_ENGAGEMENTS_TABLE', 'SILVER_IMPRESSIONS_TABLE',
+    'SILVER_FOLLOWERS_TABLE', 'SILVER_TOTALS_TABLE', 'SILVER_POSTS_TABLE',
+)
+
+
+def validate_destination(key, value, *, metadata=False):
+    """Apply the writer widget rules and retain the stricter metadata grammar."""
+    grammar = r'[A-Za-z_][A-Za-z0-9_]*' if metadata else r'[A-Za-z0-9_]+'
+    if (not isinstance(value, str) or not re.fullmatch(grammar, value)
+            or any(re.search(pattern, value, re.IGNORECASE) for pattern in _FORBIDDEN_PATTERNS)):
+        raise ValueError('Invalid destination identifier for ' + key)
+
+
+def require_metadata_sources(spark, catalog, schema, tables):
+    """Validate every identifier before the first lookup or custody update."""
+    validate_destination('CONTROL_CATALOG', catalog, metadata=True)
+    validate_destination('CONTROL_SCHEMA', schema, metadata=True)
+    for key in METADATA_KEYS:
+        validate_destination(key, tables[key], metadata=True)
+    for key in METADATA_KEYS:
+        if not spark.catalog.tableExists('.'.join((catalog, schema, tables[key]))):
+            raise RuntimeError('Missing metadata source ' + key + '; restore or explicitly initialize before admission')
+
+
 def _guard_identity(table, job_id, run_id):
     if not isinstance(table, str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*){0,2}', table):
         raise ValueError('Invalid pipeline control table identifier')

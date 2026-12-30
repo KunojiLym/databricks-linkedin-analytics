@@ -11,7 +11,14 @@ adds `snapshot_id`, `source_sha256`, `source_size_bytes` and `source_profile` to
 configured post-details table (`bronze_post_metrics_table`). Existing column
 types are explicit, including nullable dates and timestamps.
 
-The versioned key binds the configured profile identity and workbook SHA-256.
+The versioned key combines a stable profile identity with the workbook SHA-256.
+For filenames, use the spacing in the current export. To preserve existing v1
+keys, the writer still removes spaces and inserts one before each subsequent
+capital letter. For example, `Alex McDonald` and `AlexMcDonald` both produce
+the stored `source_profile` value `Alex Mc Donald`. This historical spelling
+is part of the key. Changing it would duplicate a previously loaded workbook
+on replay. No existing rows need to be rewritten for this filename fix.
+
 Under a single writer, identical bytes/profile retain the first committed row
 across sequential retries, renamed files and later processing days. Different
 bytes or profiles create separate rows, even for the same URL/report date.
@@ -39,11 +46,12 @@ four empty columns is not a migration. There is no automatic historical rewrite.
 
 ## Migration and backfill
 
-1. Pause every job/manual session writing the configured post-details table.
-   The full ingestion job and post-only job can target the same table; per-job
-   concurrency limits alone do not exclude one another. Keep uploaded files
-   immutable and preserve the raw workbooks plus acquisition records off the
-   working landing folders. Inventory pending, processed and error paths.
+1. Pause arrivals, let the [coordinated writer](../orchestration.md) finish
+   and check for manual or repair runs before working on the post-details table.
+   Earlier deployments could have separate full-ingestion and post-only writers.
+   If either still exists, stop it too. Keep uploaded files immutable and preserve
+   the raw workbooks plus acquisition records outside the working landing folders.
+   Inventory pending, processed and error paths.
 2. Preserve the current Delta table/version and its consumers. Configure a new,
    empty post-details table through `bronze_post_metrics_table`; keep the profile
    identity stable. Reprocess retained original workbooks into this candidate.

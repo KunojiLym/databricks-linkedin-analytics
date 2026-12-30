@@ -1,4 +1,8 @@
-.databricks/bundle/*/variable-overrides.json
+.databricks/
+.databrickscfg
+variable-overrides.json
+.env
+*.xlsx
 build/
 dist/
 __pycache__/

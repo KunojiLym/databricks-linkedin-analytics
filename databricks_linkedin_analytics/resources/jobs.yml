@@ -4,7 +4,19 @@ resources:
     linkedin_transformation:
       name: linkedin coordinated pipeline
       tasks:
+      - task_key: check_profile
+        notebook_task:
+          notebook_path: ../src/linkedin_analytics_jobs/0. orchestration/check profile.ipynb
+          source: WORKSPACE
+          base_parameters:
+            LINKEDIN_PROFILE_NAME: ${var.linkedin_profile_name}
+        max_retries: 0
+        retry_on_timeout: false
+        disable_auto_optimization: true
       - task_key: claim_pipeline_run
+        depends_on:
+        - task_key: check_profile
+        run_if: ALL_SUCCESS
         notebook_task:
           notebook_path: ../src/linkedin_analytics_jobs/0. orchestration/pipeline custody.ipynb
           source: WORKSPACE
@@ -12,6 +24,32 @@ resources:
             CONTROL_CATALOG: ${var.bronze_catalog}
             CONTROL_SCHEMA: ${resources.schemas.bronze.name}
             CONTROL_TABLE: ${var.pipeline_control_table}
+            BRONZE_POSTS_TABLE: ${var.bronze_post_metadata_table}
+            BRONZE_POST_PATCH_TABLE: ${var.bronze_post_patch_table}
+            BRONZE_POST_DETAILS_TABLE: ${var.bronze_post_metrics_table}
+            # Check each distinct writer destination before claiming the run.
+            LANDING_CATALOG: ${var.landing_catalog}
+            LANDING_SCHEMA: ${resources.schemas.landing.name}
+            LANDING_DAILY_VOLUME: ${resources.volumes.content_daily.name}
+            LANDING_HISTORICAL_VOLUME: ${resources.volumes.content_historical.name}
+            LANDING_POSTS_VOLUME: ${resources.volumes.posts.name}
+            LANDING_PATCH_VOLUME: ${resources.volumes.patch.name}
+            PENDING_FOLDER: ${var.ingestion_folder}
+            PROCESSED_FOLDER: ${var.processed_folder}
+            ERRORS_FOLDER: ${var.errors_folder}
+            POST_PATCH_SUBFOLDER: ${var.post_patch_subfolder}
+            BRONZE_TOTALS_TABLE: ${var.bronze_profile_metrics_table}
+            BRONZE_FOLLOWERS_TABLE: ${var.bronze_profile_followers_table}
+            BRONZE_DISCOVERY_TABLE: ${var.bronze_profile_discovery_metrics_table}
+            BRONZE_IMPRESSIONS_TABLE: ${var.bronze_staging_impressions_prefix}
+            BRONZE_ENGAGEMENTS_TABLE: ${var.bronze_staging_engagements_prefix}
+            SILVER_CATALOG: ${var.silver_catalog}
+            SILVER_SCHEMA: ${resources.schemas.silver.name}
+            SILVER_ENGAGEMENTS_TABLE: ${var.silver_post_engagements}
+            SILVER_IMPRESSIONS_TABLE: ${var.silver_post_impressions}
+            SILVER_FOLLOWERS_TABLE: ${var.silver_profile_followers}
+            SILVER_TOTALS_TABLE: ${var.silver_profile_metrics}
+            SILVER_POSTS_TABLE: ${var.silver_post_metadata}
             JOB_ID: '{{job.id}}'
             RUN_ID: '{{job.run_id}}'
             GUARD_ACTION: claim

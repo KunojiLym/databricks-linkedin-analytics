@@ -310,3 +310,15 @@ def test_silver_does_not_inherit_stage_date_binding(spark, tables, metric, empty
         assert {row.analytics_date for row in spark.table(target).collect()} == ({OTHER} if empty_first else {DAY, OTHER})
     finally:
         spark.sql('DROP TABLE IF EXISTS ' + second)
+
+
+def test_signed_engagements_survive_stage_publication_and_replay(spark, tables):
+    source, target = tables
+    url = "https://example.test/signed"
+    for value in ("-2", 0):
+        values = frame("engagements", [(url, DAY, value)])
+        ranked.write_ranked_stage(spark, source, values, "engagements", DAY)
+        ranked.replace_ranked_day(spark, source, target, "engagements", DAY)
+        assert spark.table(target).select("engagements").first()[0] == int(value)
+    with pytest.raises(ValueError):
+        ranked.ranked_post_frame(spark, frame("impressions", [(url, DAY, -1)]), "impressions", DAY)

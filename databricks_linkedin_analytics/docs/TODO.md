@@ -19,7 +19,7 @@ The review branch includes local fixes and tests; a checked implementation item 
 - [x] Profile retained workbook records and metadata as full snapshots; document failure delivery and recovery boundaries.
 - [ ] Preserve monitor history and verify actual source coverage, permissions, failure delivery and separate dashboard refresh. Agree source-delivery deadlines and ownership before adding no-arrival, duration, unfinished-run-age and quality-threshold alerts. [Observability](observability.md).
 - [x] Run unit and Delta integration suites through GitHub Actions.
-- [ ] Obtain independent review and native validation; passing offline CI or a skipped deploy step is not a release.
+- [ ] Obtain independent review and native validation before release. Public CI covers offline tests only.
 
 ## P3 — Reader and contributor usability
 

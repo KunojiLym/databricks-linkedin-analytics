@@ -12,14 +12,17 @@ allowed incompatible schema or missing-value behavior.
 
 Read the sheet with `header=None, dtype=object`. The first header cell must be
 `Overall Performance`; the second header names the value column and is not a
-metric. Rows may contain `Impressions` and `Members reached`, case-insensitively and each at most once.
+metric. A dated range must start and end on the daily report date from the
+filename. Blank headings and the generic `Value` label are undated. Both dated
+sheets are validated before the DISCOVERY write. Rows may contain `Impressions` and `Members reached`, case-insensitively and each at most once.
 The Members reached row is required, but its count may be missing. Only completely
 empty rows are ignored; unknown/missing labels, duplicate metrics, extra columns
 and ambiguous headers refuse before writes. A wholly blank value column remains
 unknown even when the Excel reader omits that column.
 
-Counts must be nonnegative exact integers within bigint range. Boolean, string,
-fractional, infinite and unsafe floating-point counts refuse. The output is a
+Counts must be nonnegative exact integers within bigint range. Text containing
+only ASCII digits is accepted. Formatted numbers, booleans, fractions, infinity
+and unsafe floating-point counts are rejected. The output is a
 single nullable members_reached observation for the report date already validated
 from the single-day filename. Optional Impressions is validated but not emitted
 to this projection; retain the original worksheet for source evidence. Changed
@@ -44,15 +47,13 @@ require reviewed migration.
    Databricks runtime, including write/move interruption and current consumers.
    Restore the old code and target selection together if acceptance fails.
 
-The discovery write is still one of several separate outputs. A validation refusal
-before any dispatch follows the errors-folder route; once an output may have
+The discovery write is still one of several separate outputs. A workbook format
+error before any dispatch requires a confirmed move to the errors folder.
+Catalog, permission and target errors stop the run. Once an output may have
 committed, later failure retains the input for reconciliation. A successful file
 move does not prove durable acquisition history or atomic multi-output completion.
 Source ordering, input read/move races, shared-writer exclusion and independent
 recovery remain open. See [daily count recovery](2026-12-04-daily-count-writer.md).
-
-The personal pipeline currently consumes ENGAGEMENT, FOLLOWERS and TOP POSTS;
-it has no configured DISCOVERY destination and is unchanged by this patch.
 
 ## Verification
 

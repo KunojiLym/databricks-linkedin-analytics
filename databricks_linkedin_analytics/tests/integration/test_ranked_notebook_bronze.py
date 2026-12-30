@@ -25,7 +25,7 @@ def test_actual_bronze_ranked_read_and_stage_replace_nonempty_then_empty(spark,t
     cells=[''.join(c['source']) for c in json.loads(NOTEBOOK.read_text(encoding='utf-8'))['cells'] if c['cell_type']=='code']
     embedded=next(c for c in cells if c.startswith('# Embedded ranked-post contract'))
     assert embedded.endswith(UTIL.read_text(encoding='utf-8'))
-    source=next(c for c in cells if 'sheet_name="TOP POSTS"' in c)
+    source=next(c for c in cells if 'TOP POSTS' in c and 'parse_ranked_posts(' in c and 'def parse_ranked_posts' not in c)
     tree=ast.parse(source)
     selected=[]
     for node in ast.walk(tree):
@@ -36,15 +36,23 @@ def test_actual_bronze_ranked_read_and_stage_replace_nonempty_then_empty(spark,t
     if PERSONAL:
         block=next(n for n in ast.walk(tree) if isinstance(n,ast.If) and ast.unparse(n.test)=='not errors')
     else:
-        body = next(n.body for n in ast.walk(tree) if isinstance(n, ast.Try) and any(
-            isinstance(item, ast.Assign) and isinstance(item.targets[0], ast.Name)
-            and item.targets[0].id == 'ranked' for item in n.body))
+        body = next(n.body for n in ast.walk(tree) if isinstance(n, ast.Try)
+                    and any(isinstance(item, ast.With) for item in n.body))
+        # This fixture supplies only TOP POSTS. Use the real workbook context and ranking read.
+        book = next(n for n in body if isinstance(n, ast.With))
+        book.body = [n for n in book.body if isinstance(n, ast.Assign)
+                     and getattr(n.targets[0], 'id', None) == 'ranked']
         start = next(i for i, n in enumerate(body) if isinstance(n, ast.Assign)
-                     and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'ranked')
-        end = next(i for i, n in enumerate(body) if isinstance(n, ast.Expr)
-                   and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
-                   and n.value.func.id == 'seed_pipeline_posts')
-        selected, block = body[start:end], body[end]
+                     and isinstance(n.targets[0], ast.Name) and n.targets[0].id == 'provenance')
+        prepared = next(i for i, n in enumerate(body) if isinstance(n, ast.Assign)
+                        and getattr(n.targets[0], 'id', None) == 'prepared_posts')
+        # Isolate ranking preparation and writes from the three daily counts.
+        stage = next(loop for loop in body if isinstance(loop, ast.For) and any(
+            isinstance(call, ast.Call) and getattr(call.func, 'id', None) == 'write_ranked_stage'
+            for call in ast.walk(loop)))
+        selected = [book, *body[start:prepared+1], stage]
+        block = next(n for n in body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                     and getattr(n.value.func, 'id', None) == 'write_pipeline_posts')
     compiled=compile(ast.Module(body=selected+[block],type_ignores=[]),str(NOTEBOOK),'exec')
     names={m:'bronze_ranked_'+uuid.uuid4().hex for m in ('engagements','impressions')}
     posts = 'seeded_posts_' + uuid.uuid4().hex
@@ -58,6 +66,9 @@ def test_actual_bronze_ranked_read_and_stage_replace_nonempty_then_empty(spark,t
     ns['bronze_posts_table'] = posts
     exec(compile(embedded,str(UTIL),'exec'),ns)
     if not PERSONAL:
+        routing = (ROOT/'utils/workbook_routing.py').read_text(encoding='utf-8')
+        assert routing in source
+        exec(routing, ns)
         metadata_cell = next(c for c in cells if c.startswith('# Pipeline metadata comes'))
         assert metadata_cell.endswith((ROOT/'utils/pipeline_posts.py').read_text(encoding='utf-8'))
         exec(compile(metadata_cell, str(NOTEBOOK), 'exec'), ns)
@@ -84,5 +95,22 @@ def test_actual_bronze_ranked_read_and_stage_replace_nonempty_then_empty(spark,t
                 if not empty:
                     assert result[0][metric]==(0 if metric=='impressions' else None)
                     assert result[0].post_publish_date==(datetime(2025,10,1).date() if metric=='impressions' else None)
+            if not empty and not PERSONAL:
+                from delta.tables import DeltaTable
+                # A broken revision must not replace a saved ranking with an
+                # apparently empty one. The next iteration tests a genuine empty ranking.
+                def versions():
+                    return [DeltaTable.forName(spark, name).history(1).first().version
+                            for name in names.values()]
+
+                before = versions()
+                for invalid in ('#VALUE!', '=1+1'):
+                    with pd.ExcelWriter(workbook, engine='openpyxl') as writer:
+                        pd.DataFrame(columns=headers).to_excel(
+                            writer, sheet_name='TOP POSTS', startrow=2, index=False)
+                        writer.sheets['TOP POSTS']['A4'] = invalid
+                    with pytest.raises(ValueError, match='Excel error|no cached result'):
+                        exec(compiled, ns)
+                assert versions() == before
     finally:
         for name in [*names.values(), posts]:spark.sql('DROP TABLE IF EXISTS '+name)

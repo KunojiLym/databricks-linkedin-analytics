@@ -49,16 +49,20 @@ def _ranked_url(value):
     return value
 
 
-def _ranked_count(value):
+def _ranked_count(value, metric):
     if _ranked_missing(value):
         return None
+    if isinstance(value, str) and re.fullmatch(r"-?[0-9]+" if metric == "engagements" else r"[0-9]+", value):
+        value = int(value)
     if isinstance(value, bool) or not isinstance(value, (Integral, Real)):
         raise ValueError("Ranking counts must be integers or missing")
     if not isinstance(value, Integral) and (not float(value).is_integer() or abs(value) >= 2**53):
         raise ValueError("Ranking count is fractional or an unsafe float")
     count = int(value)
-    if not 0 <= count < 2**63:
-        raise ValueError("Ranking count is outside nonnegative bigint range")
+    # Retain signed engagement observations as supplied by the export.
+    minimum = -(2**63) if metric == "engagements" else 0
+    if not minimum <= count < 2**63:
+        raise ValueError("Ranking count is outside the permitted bigint range")
     return count
 
 
@@ -67,6 +71,9 @@ def parse_ranked_posts(frame):
     headers = list(frame.columns)
     expected = ["Post URL", "Post publish date", "Engagements", None,
                 "Post URL.1", "Post publish date.1", "Impressions"]
+    # AggregateAnalytics capitalises both date headings. Require a matched pair.
+    if len(headers) == 7 and (headers[1], headers[5]) == ("Post Publish Date", "Post Publish Date.1"):
+        expected[1], expected[5] = headers[1], headers[5]
     if len(headers) != 7 or any(headers[i] != expected[i] for i in (0, 1, 2, 4, 5, 6)):
         raise ValueError("Unreviewed TOP POSTS layout; retain the workbook for review")
     if any(not _ranked_missing(v) for v in frame.iloc[:, 3]):
@@ -79,7 +86,7 @@ def parse_ranked_posts(frame):
                 continue
             url = _ranked_url(values[0])
             published = _ranked_date(values[1])
-            count = _ranked_count(values[2])
+            count = _ranked_count(values[2], metric)
             if url in urls:
                 raise ValueError("Duplicate source URL within ranking; review without choosing a winner")
             urls.add(url)
@@ -136,7 +143,7 @@ def ranked_post_frame(spark, frame, metric, analytics_date, *, provenance=None):
         if url in seen:
             raise ValueError("Duplicate source URL within ranking")
         seen.add(url)
-        rows.append((url, _ranked_date(published), _ranked_count(count), day, *metadata))
+        rows.append((url, _ranked_date(published), _ranked_count(count, metric), day, *metadata))
     return spark.createDataFrame(rows, schema=schema)
 
 
@@ -171,7 +178,9 @@ def validate_ranked_projection(frame, metric):
     from pyspark.sql import functions as F
     _ranked_schema_check(frame.schema, ranked_schema(metric))
     bad = (F.col("post_url").isNull() | ~F.col("post_url").rlike(r"^https?://[^/\s]+") |
-           F.col("post_url").rlike(r"\s") | F.col("analytics_date").isNull() | (F.col(metric) < 0))
+           F.col("post_url").rlike(r"\s") | F.col("analytics_date").isNull())
+    if metric == "impressions":
+        bad = bad | (F.col(metric) < 0)
     if frame.where(bad).limit(1).count():
         raise ValueError("Ranked projection has invalid keys/counts or legacy synthetic rows")
     if frame.groupBy("post_url", "analytics_date").count().where("count > 1").limit(1).count():

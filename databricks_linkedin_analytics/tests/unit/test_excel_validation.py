@@ -32,8 +32,10 @@ def test_validate_excel_sheets_missing():
 
 def test_validate_excel_sheets_error():
     mock_file = MagicMock()
-    with patch('pandas.ExcelFile', side_effect=Exception("Corrupt file")):
+    private_path = "/Volumes/example/PostAnalytics_ExampleUser_1111111111111111111.xlsx"
+    with patch('pandas.ExcelFile', side_effect=ValueError(f"Corrupt file: {private_path}")):
         is_valid, error = validate_excel_sheets(mock_file, ["DISCOVERY"])
-        
+
         assert is_valid is False
-        assert "Error reading file: Corrupt file" in error
+        assert error.startswith("Error reading file.")
+        assert "ExampleUser" not in error and private_path not in error
