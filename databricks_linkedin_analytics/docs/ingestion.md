@@ -21,30 +21,44 @@ Maps to the following posts in [Build Your Own LinkedIn Analytics](https://www.y
 ## Design patterns
 - Use Delta for ACID and upsert operations
 - Include a `_metadata` or `ingestion_audit` columns to track source path and ingestion status
-- For idempotency, use a dedup key (e.g., file checksum or (post_id, date))
+- Post details use profile/byte-checksum source identities for sequential replay; see the [migration and single-writer limits](migrations/2026-12-03-post-source-snapshots.md). A nullable post/date pair is not a reliable snapshot identity.
 
-## Execution
-- Prefer running notebooks on Databricks clusters (Jobs). Use `papermill` for parameterized runs.
-- For scheduled automated runs, see `resources/jobs.yml` which defines the ingest job triggers.
+## Landing volume setup
 
-## Variables
-- Many ingestion behaviors are driven by `resources/variables.yml` (landing volume names, pending/processed folder paths). Review and update those defaults for your environment.
-- The landing volume is assumed to have `pending/` and `processed/` subdirectories for file organization.
+The [coordinated job](orchestration.md) scans all four input folders on every
+run. Prepare them even if you only have a daily export. The paths below are
+relative to `/Volumes/<landing_catalog>/<schema>/` and use the bundle
+[defaults](../resources/variables.yml).
 
-## Landing volume setup (external to this repo)
-This repository assumes Excel files are already in the landing volume. The actual download from the LinkedIn analytics interface is **external to this repository**. 
+| Volume | Upload here | Processed | Rejected |
+| --- | --- | --- | --- |
+| `content_daily` | `pending/` | `processed/` | `errors/` |
+| `historical_daily` | `pending/` | `processed/` | `errors/` |
+| `posts` | `pending/` | `processed/` | `errors/` |
+| `patch` | `pending/posts/` | `processed/posts/` | `errors/posts/` |
 
-**To set up:**
-1. Create a landing volume in Databricks (e.g., `/Volumes/linq_landing/`)
-2. Create `pending/` and `processed/` subdirectories
-3. Manually download Excel files from LinkedIn analytics interface and upload to the `pending/` folder
-4. Configure `resources/variables.yml` with the landing volume path
-5. Run the bronze ingestion notebooks, which will move processed files to the `processed/` folder
+The tutorial calls the historical volume `content_historical`. Check your
+resolved volume names and follow the [quickstart](quickstart.md) before
+uploading files. Keep original exports separately. Use the managed job for
+ingestion. The POC is a standalone example with its own file moves.
 
 ## Troubleshooting
-- If files aren't being discovered, verify they're in the `pending/` folder of the landing volume configured in `resources/variables.yml`
-- If a file fails to ingest, check the `errors` folder in the landing volume and job run logs for stack traces.
-- Ensure Excel files are properly formatted and located; the job cannot download them from LinkedIn analytics interface (that's an external process)
+
+- For a missing file, check the input folder above and the
+  [filename pattern](data_sources.md#daily-and-historical-content-exports).
+- File numbers describe progress within one notebook’s pending list. The upload
+  app and each notebook count separately. The order in the errors folder can
+  differ. Inspect the rejected batch privately using the worksheet or step in
+  the log. For TOP POSTS, check both sets of headings and the values below them.
+- If a TOP POSTS publication date conflicts with an existing date for the same
+  URL, the daily task stops before writing any rows for that workbook. Leave
+  it pending, compare the dates with earlier exports and follow the
+  [recovery procedure](migrations/2026-12-04-coordinated-writer.md). A reporting
+  date can change from file to file without changing when a post was published.
+  If the original post has no publication date, later imports leave it blank.
+  See the [insert-only behaviour](migrations/2026-12-04-pipeline-post-metadata.md#current-workbook-identity-seeding).
+- If a write or move is uncertain, preserve the files and
+  [reconcile the run](migrations/2026-12-04-coordinated-writer.md) before retrying.
 
 ## Configuration
 - Ingest jobs and file-arrival triggers live in `resources/jobs.yml`.
@@ -58,3 +72,14 @@ This repository assumes Excel files are already in the landing volume. The actua
 ## Reference
 - Ingest notebooks: `src/linkedin_analytics_jobs/1. bronze ingestion/`
 - Job triggers: `resources/jobs.yml`
+
+## Existing pipeline post metadata
+
+Post links, titles and text come from existing posts and patch tables. The job
+seeds new identities directly from both TOP POSTS blocks of each current daily
+workbook before its confirmed archive move, preserves existing records
+and refuses conflicting metadata before silver writes. It does not fetch public
+pages or scan retained ranking stages for metadata. The daily job requires the
+configured BRONZE_POSTS_TABLE destination. See [behavior, compatibility and native acceptance](migrations/2026-12-04-pipeline-post-metadata.md).
+
+Daily and historical count writes preserve known values when incoming counts are missing. Existing incompatible schemas require the [count-writer migration](migrations/2026-12-04-daily-count-writer.md); uncertain writes/moves stop for reconciliation. Ranked-post replacement has its [separate migration](migrations/2026-12-04-ranked-post-projections.md); DISCOVERY now has a [validated nullable-count parser/writer](migrations/2026-12-04-discovery-counts.md). Native migration and whole-file recovery remain open.

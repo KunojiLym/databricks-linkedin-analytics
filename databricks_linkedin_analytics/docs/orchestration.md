@@ -1,44 +1,64 @@
-# Orchestration - Jobs and Pipelines
+# Coordinated Jobs and Pipelines
 
-Maps to the following post in [Build Your Own LinkedIn Analytics](https://www.yzouyang.com/category/blog-series/build-your-own-linkedin-analytics/): 
-- [Part 8: Orchestrating and Automating the Pipeline](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-8-orchestrating-and-automating-the-pipeline/)
+[Job definitions](../resources/jobs.yml) route the four file-arrival entry points
+(daily, historical, post details and patch workbooks) to one coordinated job.
+The existing resource key linkedin_transformation is retained, but it now owns
+bronze through dashboard work. Dispatchers do not write data.
 
-## Overview
-- Orchestration is implemented using Databricks jobs and the Pipelines feature. The `databricks.yml` bundle wires resources in `resources/*.yml` into the workspace.
+## Execution contract
 
-## Key resources
-- `resources/jobs.yml` - composite job that runs silver transformations, triggers the gold pipeline, and refreshes dashboards
-- `resources/pipelines.yml` - gold pipeline configuration and library inclusions
-- `databricks_linkedin_analytics/databricks.yml` - bundle metadata and targets
+The coordinator queues one active run at a time (`max_concurrent_runs = 1`).
 
-## Typical flow
-1. Ingest files to landing volume (file arrival trigger or scheduled job)
-2. Bronze ingestion job runs and writes staging tables
-3. Silver transformation notebook tasks run (see `resources/jobs.yml` tasks)
-4. Gold pipeline `gold_create` runs to produce dimensional/fact tables
-5. Dashboard refresh task runs using the freshly built gold tables
+1. The read-only [profile check](../src/linkedin_analytics_jobs/0.%20orchestration/check%20profile.ipynb)
+   rejects blank, unsupported or unchanged example names before any claim.
+2. The claim task validates destination settings and checks the
+   [three metadata sources](migrations/2026-12-04-metadata-source-availability.md)
+   before marking the initialised Delta control row `RUNNING`.
+3. Bronze processes historical, daily, single-post and patch workbooks in order.
+   All four silver tasks wait for bronze. Gold waits for silver.
+4. After gold and the dashboard refresh succeed, the final task marks the
+   control row `COMPLETE`.
 
-## Failure handling
-- Jobs may be configured with retries (see `resources/jobs.yml` for `max_retries` and retry intervals)
-- For manual backfills, run the ingest notebooks with historical date parameters or call SQL to rebuild gold partitions
+Every arrival requests a scan of all four pending folders. This deliberately
+trades selective work for a single managed writer boundary. Requests may be
+redundant and queueing is not an exactly-once file delivery guarantee. Distinct
+job queues in the older layout did not prevent cross-job writes to shared tables.
 
-## Operational commands
-- Use `databricks bundle deploy` to push the job/pipeline definitions
-- Use the Jobs UI to manually trigger or re-run failed tasks
+The [custody module](../src/linkedin_analytics_jobs/utils/pipeline_guard.py) uses
+revision/state/owner-conditional Delta updates. An unfinished RUNNING row has no
+expiry and blocks later requests, even if the original job has failed or stopped.
+Missing, malformed, duplicate or wrong-job control rows refuse admission. The
+notebook neither creates a control table nor steals a stale run. This is a durable
+recovery boundary, not an atomic transaction over the data tables and files.
 
-## Configuration
-- Jobs: `resources/jobs.yml`
-- Pipelines: `resources/pipelines.yml`
-- Bundle targets: `databricks_linkedin_analytics/databricks.yml`
+## Triggers, retries and recovery
 
-## Variables
-- `pipeline_runner`: service principal used to deploy/run pipelines.
-- `warehouse_id`: SQL warehouse used by dashboard refresh tasks.
-- `dashboard_subscriber`: dashboard subscription target.
-- `support_email`: failure notification recipient.
+The trigger pause variable defaults to PAUSED. Failure notifications retain the
+configured support recipient and no longer suppress skipped-run alerts. Task retries and timeout retries
+are disabled, including serverless auto-optimization. Automatic retry is not an
+appropriate substitute for reconciling an uncertain multi-output write or file
+move. The operator must review recorded inputs/outputs and all task states before
+repair or a new run. A repair that bypasses custody or overlaps another run is
+not supported; do not expose direct notebook/pipeline or partial-run execution
+as an unattended entry point.
 
-## Reference
-- Job tasks and triggers: `resources/jobs.yml`
-- Pipeline definitions: `resources/pipelines.yml`
+Active notebook configuration errors now stop instead of routing into fallback
+catalogs and tables. Patch XLSX ingestion uses a typed four-string-column writer,
+preserves existing values when incoming cells are missing, and rejects ambiguous
+keys or schemas before writing. A failed/lost write or processed-move response
+propagates as failure; a pre-write rejection is moved to errors only on confirmed
+move success. Explicit field retraction needs a separate contract.
 
-For a breakdown of scheduled triggers and file-arrival triggers, see `resources/jobs.yml`.
+Follow the [migration and recovery procedure](migrations/2026-12-04-coordinated-writer.md)
+before enabling triggers. Native acceptance must prove run identity, control-table
+custody, queue behavior, disabled retries, permissions, notification delivery,
+source initialization and recovery across every destination. Multiple deployments
+must not use separate control rows for the same outputs. Manual/direct writers
+and old jobs must be excluded while this coordinator owns those outputs.
+
+## References
+
+- [Gold pipeline](../resources/pipelines.yml) and [dashboard resource](../resources/dashboards.yml).
+- [Job topology/configuration tests](../tests/unit/test_coordinated_jobs.py) and [real Delta failure tests](../tests/integration/test_pipeline_custody.py).
+- [Databricks job configuration](https://docs.databricks.com/aws/en/jobs/configure-job), [Run Job tasks](https://docs.databricks.com/aws/en/jobs/tasks/run-job) and [deployment mode overrides](https://docs.databricks.com/aws/en/dev-tools/bundles/deployment-modes).
+- [Tutorial Part 8](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-8-orchestrating-and-automating-the-pipeline/).

@@ -1,0 +1,7 @@
+# Local Spark imports and synthetic workbook tests. No Databricks connection.
+delta-spark==3.3.2
+openpyxl==3.1.5
+pandas==2.3.3
+pyspark==3.5.7
+pytest==9.0.2
+PyYAML==6.0.3

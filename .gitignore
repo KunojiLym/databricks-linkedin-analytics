@@ -5,7 +5,11 @@
 
 # From DAB
 
-**/.databricks/bundle/*/variable-overrides.json
+# Workspace state, local overrides and personal LinkedIn exports
+.databricks/
+.databrickscfg
+variable-overrides.json
+*.xlsx
 **/build/
 **/dist/
 **/__pycache__/

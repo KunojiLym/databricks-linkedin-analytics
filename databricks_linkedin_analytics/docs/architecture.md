@@ -14,8 +14,8 @@ This page describes the medallion architecture used in this project (Landing -> 
 
 ## Components
 - Databricks Workspace: notebooks and jobs are deployed via the bundle
-- Landing (raw files): Excel/CSV files stored in a landing catalog/volume
-- Bronze: raw ingestion Delta tables (one table per logical source)
+- Landing (raw files): LinkedIn Excel workbooks stored in landing volumes
+- Bronze: Delta tables for counts and post metadata, plus staging tables for each daily ranking
 - Silver: cleaned and consolidated tables (impressions, engagements, posts, profiles)
 - Gold: dimensional and fact tables for consumption by dashboards
 - Orchestration: Databricks jobs and pipelines configured in `resources/jobs.yml` and `resources/pipelines.yml`
@@ -30,7 +30,9 @@ This page describes the medallion architecture used in this project (Landing -> 
 - Recommended: add `docs/images/architecture.svg` for a visual overview. For quick diagrams you can use Mermaid diagrams inline.
 
 ## Deployment model
-- The repository is deployed as a Databricks asset bundle. Use `databricks bundle deploy --target dev` to create a development copy. See `docs/quickstart.md` for exact commands.
+The managed pipeline uses a Databricks Asset Bundle. Follow the [quickstart](quickstart.md)
+for prerequisites, private settings and the first deployment. The [standalone POC](data_sources.md#standalone-poc)
+uses the original tutorial layout.
 
 ## Configuration
 - Bundle targets and workspace wiring live in `databricks_linkedin_analytics/databricks.yml`.

@@ -34,9 +34,8 @@ resources:
       table_name: ${var.bronze_catalog}.${resources.schemas.bronze.name}.${var.bronze_post_metrics_table}
       output_schema_name: ${var.bronze_catalog}.${resources.schemas.bronze.name}
       assets_dir: ${var.monitoring_folder}/${var.bronze_catalog}.${resources.schemas.bronze.name}.${var.bronze_post_metrics_table}
-      time_series:
-        granularities: ["1 day"]
-        timestamp_col: analytics_date
+      # Include retained records with unknown or old report/publication dates.
+      snapshot: {}
       schedule:
         quartz_cron_expression: "0 20 8 * * ?"
         timezone_id: UTC
@@ -49,9 +48,8 @@ resources:
       table_name: ${var.bronze_catalog}.${resources.schemas.bronze.name}.${var.bronze_post_metadata_table}
       output_schema_name: ${var.bronze_catalog}.${resources.schemas.bronze.name}
       assets_dir: ${var.monitoring_folder}/${var.bronze_catalog}.${resources.schemas.bronze.name}.${var.bronze_post_metadata_table}
-      time_series:
-        granularities: ["1 day"]
-        timestamp_col: post_publish_date
+      # Include retained records with unknown or old report/publication dates.
+      snapshot: {}
       schedule:
         quartz_cron_expression: "0 30 8 * * ?"
         timezone_id: UTC
@@ -124,9 +122,8 @@ resources:
       table_name: ${var.silver_catalog}.${resources.schemas.silver.name}.${var.silver_post_metadata}
       output_schema_name: ${var.silver_catalog}.${resources.schemas.silver.name}
       assets_dir: ${var.monitoring_folder}/${var.silver_catalog}.${resources.schemas.silver.name}.${var.silver_post_metadata}
-      time_series:
-        granularities: ["1 day"]
-        timestamp_col: post_publish_date
+      # Include retained records with unknown or old report/publication dates.
+      snapshot: {}
       schedule:
         quartz_cron_expression: "0 20 9 * * ?"
         timezone_id: UTC

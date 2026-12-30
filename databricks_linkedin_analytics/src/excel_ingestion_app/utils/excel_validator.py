@@ -12,5 +12,5 @@ def validate_excel_sheets(uploaded_file, required_sheets: List[str]) -> Tuple[bo
         if missing_sheets:
             return False, f"Missing required sheets: {', '.join(missing_sheets)}"
         return True, None
-    except Exception as e:
-        return False, f"Error reading file: {str(e)}"
+    except Exception:
+        return False, "Error reading file. Check that the workbook is a valid .xlsx file and try again."

@@ -1,110 +1,125 @@
-# Quickstart - Deploy to Databricks (Dev) and run notebooks
+# Prepare an isolated development candidate
 
-This quickstart gives exact commands and environment overview to deploy the `databricks_linkedin_analytics` bundle to a Databricks development workspace and run notebooks locally when applicable.
+Start from the reviewed [target migration](migrations/2026-12-04-bundle-target-context.md)
+and [coordinator recovery procedure](migrations/2026-12-04-coordinated-writer.md).
+Existing installations require state/resource reconciliation before changing the
+workspace root or schema. This guide does not authorize live deployment.
 
-Related blog post: [Part 8: Orchestrating and Automating the Pipeline](https://www.yzouyang.com/build-your-own-linkedin-analytics-part-8-orchestrating-and-automating-the-pipeline/)
+## Prerequisites
 
-Prerequisites
-- Databricks CLI installed and authenticated: `databricks auth login --host <workspace-url>` (or a named profile)
-- Optional: personal access token via `DATABRICKS_HOST` / `DATABRICKS_TOKEN` (see [CLI authentication](https://docs.databricks.com/aws/en/dev-tools/cli/authentication))
-- Optional: `dbx` (Databricks CI/CD tool) installed for advanced deployments
-- `papermill` or `nbconvert` if you want to execute notebooks locally
+Use Databricks CLI >=0.283.0 and an explicitly selected workspace/profile.
+Authenticate through [unified authentication](https://docs.databricks.com/aws/en/dev-tools/cli/authentication).
+Deployment authentication and workflow `run_as` are separate. The workbook pipeline
+does not need LinkedIn API credentials.
 
-Environment variables (recommended)
-- DATABRICKS_HOST - your Databricks workspace URL
-- DATABRICKS_TOKEN - personal access token
-- LINKEDIN_CLIENT_ID, LINKEDIN_CLIENT_SECRET - LinkedIn API credentials (store securely)
-- Optional override variables referenced in `resources/variables.yml` (e.g., catalogs, schemas, volumes)
+The [bundle](../resources/schemas.yml) creates schemas and volumes inside four
+existing Unity Catalog catalogs. Check that the deployer can use the catalogs,
+create the schemas and volumes and grant access. The defaults are `landing`,
+`bronze`, `silver` and `gold`. To use other catalogs, set `landing_catalog`,
+`bronze_catalog`, `silver_catalog` and `gold_catalog` in the private copy below.
+Keep them distinct because the layers share a schema name and reuse table names.
 
-Quick deploy (Databricks Bundle)
+The managed Excel notebooks use pandas from the runtime and openpyxl for
+workbook reads. The [local tests](../tests/requirements.txt) use pandas 2.3.3
+and openpyxl 3.1.5. For the original walkthrough, follow the
+[standalone POC setup](data_sources.md#standalone-poc) instead.
 
-`databricks.yml` lives in `databricks_linkedin_analytics/`. From the **repository root**:
+## Private development settings
 
-1. Authenticate the CLI:
-
-    databricks auth login --host <workspace-url>
-
-2. Deploy the bundle to the `dev` target (development mode):
-
-    cd databricks_linkedin_analytics
-    databricks bundle deploy --target dev
-
-Notes:
-- The `dev` target preserves schedules in pause and prefixes deployed resources for isolation.
-- To deploy to production, use `--target prod` and ensure service principals/variables are configured.
-
-Alternative: push notebooks and resources via CLI
-- Upload notebooks folder to workspace (example):
-
-    databricks workspace import_dir "databricks_linkedin_analytics/src" "/Workspace/Users/you/LinkedInAnalytics/src" --overwrite
-
-- Create jobs or pipelines using the CLI by converting `resources/*.yml` to the appropriate JSON or using the Databricks UI.
-
-Running notebooks locally (lightweight)
-- Notebooks expect Spark; local runs are useful for small parameterized tests using `papermill`:
-
-    papermill "src/linkedin_analytics_jobs/1. bronze ingestion/bronze daily ingest.ipynb" output.ipynb -p LINKEDIN_PROFILE_NAME "Your Profile Name Here"
-
-- For full runs, execute notebooks on a Databricks cluster (via Jobs or interactive runs).
-
-Variables reference
-- The repository defines many deploy-time variables in `databricks_linkedin_analytics/resources/variables.yml` (catalog names, schema names, volume names, table names). Use those defaults for a development deployment and override them in production.
-
-Dev variable overrides (optional)
-- During development you can provide per-target overrides for bundle variables by creating a JSON file at `.databricks/bundle/<target>/variable-overrides.json` (for example `.databricks/bundle/dev/variable-overrides.json`). This file is used by local bundle tooling to inject specific variable values when deploying to the matching target.
-
-Example (your local dev override)
-- Example file path: `.databricks/bundle/dev/variable-overrides.json`
-- Example content (replace sensitive values with placeholders):
-
-```json
-{
-  "linkedin_profile_name": "Your Profile Name Here",
-  "warehouse_id": "your_warehouse_id_here",
-  "pipeline_runner": "your_pipeline_runner_name_here"
-}
-```
-
-Guidance
-- `linkedin_profile_name` accepts either spaced (`Your Profile Name Here`) or compact (`YourProfileNameHere`) form; both match legacy and current export filenames.
-- Do not commit secrets or tokens into this file. If you need to store secrets for CI or shared environments, use secret stores (Databricks secrets, environment variables, or CI secrets).
-- If you keep a local `variable-overrides.json` for convenience, add `.databricks/bundle/*/variable-overrides.json` to your global or repo `.gitignore` to avoid accidental commits.
-- For production deployments, prefer passing variables via secure CI/CD pipelines or Databricks workspace variables instead of committing overrides in the repo.
-
-## 4. Quality & Testing
-
-This project includes a suite of unit tests to verify core logic and prevent regressions.
-
-### Running tests locally
-We use `pytest` and `uv` to manage the test environment. You can run tests locally without an active Databricks connection:
+From the repository root, copy the [example](../variable-overrides.example.json) once.
 
 ```bash
-# Navigate to the bundle directory
 cd databricks_linkedin_analytics
-
-# Install dependencies and run tests
-uv sync
-uv run pytest
+mkdir -p .databricks/bundle/dev
+cp -n variable-overrides.example.json .databricks/bundle/dev/variable-overrides.json
 ```
 
-CI installs dependencies from the repository-root `pyproject.toml` (`uv sync` at the repo root) and then runs `uv run pytest tests/unit` in `databricks_linkedin_analytics/`. Either flow is valid.
+Edit only the copy. Supply your SQL warehouse ID and replace `Your Profile Name Here`
+with the name exactly as shown in a current export filename. For example, enter
+`Alex McDonald` to match that spelling in current files and `AlexMcDonald` in
+legacy files.
 
-### CI/CD
-A GitHub Actions workflow (`.github/workflows/ci_cd_bundle.yml`) always runs unit tests on pull requests and on `main`. Bundle validate and deploy steps run only when the `DATABRICKS_HOST` and `DATABRICKS_TOKEN` repository secrets are set; they are skipped (the workflow still succeeds) when those secrets are empty. This repository does not ship Databricks credentials.
+The managed pipeline accepts only `A–Z`, `a–z`, `0–9`, spaces, underscores,
+periods and hyphens in `linkedin_profile_name`. See the
+[profile name examples](data_sources.md#profile-names). The
+[profile check](orchestration.md#execution-contract) rejects unsupported names
+and the placeholder before claiming the run.
 
-## Configuration
-- Bundle targets and environment settings: `databricks_linkedin_analytics/databricks.yml`
-- Resources (jobs, pipelines, dashboards, monitoring): `databricks_linkedin_analytics/resources/*.yml`
+Git ignores the copy, but it stores plain text.
+Keep credentials out of [bundle variables](../resources/variables.yml), rendered plans
+and source control. Production requires the service principal's application ID in
+`pipeline_runner`. The development target supplies its own unused value.
 
-## Variables
-- Base defaults: `databricks_linkedin_analytics/resources/variables.yml`
-- Override file: `.databricks/bundle/<target>/variable-overrides.json`
+For private automation, pass `BUNDLE_VAR_linkedin_profile_name` and
+`BUNDLE_VAR_warehouse_id` directly to the deployment process. These
+[environment variables](https://docs.databricks.com/aws/en/dev-tools/bundles/variables)
+take precedence over file overrides. Restrict access to job parameters, run output
+and file lineage in the workspace.
 
-## Reference
-- Orchestration: `docs/orchestration.md`
-- Ingestion: `docs/ingestion.md`
+## Validate before deployment
 
-Troubleshooting
-- If your deploy fails due to missing variables, check this overrides file as well as `resources/variables.yml` for required keys.
+Replace `YOUR_DEV_PROFILE` with your authenticated development profile.
 
-For more details and examples, see `docs/orchestration.md` and `docs/ingestion.md`.
+```bash
+databricks bundle validate --target dev --profile YOUR_DEV_PROFILE
+```
+
+Inspect the resolved job paths, resource IDs, gold/dashboard context and input/output
+locations. Dev selects `linkedin_dev`. Check resource prefixes, permission boundaries
+and dependent resources for isolation. Custom gold table names require matching
+dashboard parameter defaults.
+
+Keep `ingestion_pause_status = PAUSED` throughout setup. This pauses the file
+arrival jobs only. Monitor schedules are independent.
+
+### Fresh installation
+
+The default bundle includes all 11 [monitors](../resources/monitoring.yml).
+Several sources are silver views or gold materialized views created by the
+pipeline. Do not create placeholder tables under their names.
+
+1. If the sources do not yet exist, prepare a separate initial plan for this
+   empty development target with the monitor definitions omitted. In a private
+   copy, temporarily exclude `resources/monitoring.yml` from the bundle's
+   included resource files. Check the resolved plan contains no monitors.
+   Keep the bundle name, target and workspace state path unchanged.
+2. Validate and deploy that reviewed plan with the same profile. Use the
+   deployed coordinator job ID to [initialise custody](migrations/2026-12-04-coordinated-writer.md).
+   Check grants and the [three metadata inputs](migrations/2026-12-04-metadata-source-availability.md).
+   Prepare the [landing folders](ingestion.md#landing-volume-setup) in all four
+   volumes, even for a daily-only run. Under `content_daily`, `historical_daily`
+   and `posts`, create `pending/`, `processed/` and `errors/`. Under `patch`,
+   create `pending/posts/`, `processed/posts/` and `errors/posts/`.
+3. Use an isolated daily workbook with both rankings populated for the first
+   coordinated run. Verify the resulting bronze tables, silver tables and views,
+   and gold materialized views. A post-only or historical-only batch may leave
+   required daily sources absent.
+4. Check [monitor compatibility and permissions](observability.md) for each
+   actual object. Keep incompatible resources deferred pending review. Restore
+   eligible monitor definitions, revalidate and check the same deployment state
+   before applying. Verify queueing, failure notifications and recovery before
+   enabling triggers.
+
+### Existing installation
+
+Keep installed monitors in the plan. Reconcile the source identities, monitor
+history, grants, resource bindings and custody before deploying. Restore missing
+historical sources from reviewed evidence. Never replace them with empty tables.
+For either path, the deployment command for a validated development plan is
+`databricks bundle deploy --target dev --profile YOUR_DEV_PROFILE`. Direct
+notebook runs and partial repairs can bypass admission.
+
+Production requires its own reviewed target and migration, an explicit run identity,
+independent approval, resource/state custody and accepted recovery. Do not use a
+production deployment as a test of whether development was isolated.
+
+## Local checks
+
+Run the [unit tests](../README.md#testing) from the bundle directory. Integration
+tests need the pinned Spark/Delta environment in the
+[CI workflow](../../.github/workflows/ci_cd_bundle.yml). They exercise local SQL and
+notebook logic without authenticating to a workspace. Public CI performs neither
+workspace validation nor deployment.
+
+See [maintainability](maintainability.md), [orchestration](orchestration.md), and
+[dashboard acceptance](dashboard_design.md).

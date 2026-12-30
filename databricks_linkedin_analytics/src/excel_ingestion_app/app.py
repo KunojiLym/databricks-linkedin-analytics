@@ -1,9 +1,9 @@
 
 import streamlit as st
-import pandas as pd
 import os
 
 from utils.file_validation import FilenameValidator
+from utils.upload import upload_workbook
 from utils.excel_validator import validate_excel_sheets
 from databricks.sdk import WorkspaceClient
 
@@ -20,8 +20,8 @@ if uploaded_files:
 
     # Validate all files first
     valid_files = []
-    for uploaded_file in uploaded_files:
-        with st.expander(f"📄 {uploaded_file.name}", expanded=True):
+    for file_number, uploaded_file in enumerate(uploaded_files, start=1):
+        with st.expander(f"📄 File {file_number} of {len(uploaded_files)}", expanded=True):
             # 1. Validate Filename
             validator = FilenameValidator(uploaded_file.name)
             if not validator.is_valid_format():
@@ -40,26 +40,41 @@ if uploaded_files:
                 continue
             
             st.success(f"✅ Valid — all required sheets present.")
-            valid_files.append(uploaded_file)
+            valid_files.append((file_number, uploaded_file))
 
     # Ingest button — only shown if at least one valid file
     if valid_files:
         st.divider()
-        st.info(f"{len(valid_files)} of {len(uploaded_files)} file(s) ready to ingest.")
-        if st.button(f"Ingest {len(valid_files)} File(s)"):
-            w = WorkspaceClient()
-            landing_catalog = os.getenv("LANDING_CATALOG", "landing")
-            landing_schema = os.getenv("LANDING_SCHEMA", "linkedin")
-            landing_volume = os.getenv("LANDING_VOLUME", "content_daily")
-            ingestion_folder = os.getenv("INGESTION_FOLDER", "pending")
+        st.info(f"{len(valid_files)} of {len(uploaded_files)} file(s) ready to upload.")
+        if st.button(f"Upload {len(valid_files)} File(s)"):
+            required_settings = ("LANDING_CATALOG", "LANDING_SCHEMA", "LANDING_VOLUME", "INGESTION_FOLDER")
+            if any(not os.environ.get(name, "").strip() for name in required_settings):
+                st.error("Upload unavailable: the operator must configure the landing destination.")
+                st.stop()
+            landing_catalog, landing_schema, landing_volume, ingestion_folder = (
+                os.environ[name] for name in required_settings
+            )
+            try:
+                w = WorkspaceClient()
+            except Exception:
+                st.error("Could not connect to the workspace. Ask the operator to check the app configuration.")
+                st.stop()
 
             progress = st.progress(0, text="Starting upload...")
-            for i, uploaded_file in enumerate(valid_files):
-                volume_path = f"/Volumes/{landing_catalog}/{landing_schema}/{landing_volume}/{ingestion_folder}/{uploaded_file.name}"
+            completed = 0
+            for i, (file_number, uploaded_file) in enumerate(valid_files):
                 try:
-                    progress.progress((i) / len(valid_files), text=f"Uploading {uploaded_file.name}...")
-                    w.files.upload(volume_path, uploaded_file.getvalue(), overwrite=True)
-                    st.success(f"✅ Uploaded: `{uploaded_file.name}`")
-                except Exception as e:
-                    st.error(f"❌ Failed to upload `{uploaded_file.name}`: {e}")
-            progress.progress(1.0, text="Done!")
+                    progress.progress(i / len(valid_files), text=f"Uploading file {file_number}...")
+                    upload_workbook(w, uploaded_file.name, uploaded_file.getvalue(),
+                                    catalog=landing_catalog, schema=landing_schema,
+                                    volume=landing_volume, folder=ingestion_folder)
+                    completed += 1
+                    st.success(f"✅ Uploaded file {file_number}.")
+                except Exception:
+                    st.error(f"❌ Upload not confirmed for file {file_number}.")
+                    st.warning(
+                        "An existing file is never replaced. Keep the original export and ask the operator "
+                        "to reconcile this upload before retrying."
+                    )
+                    break
+            progress.progress(1.0, text=f"Uploads confirmed: {completed}/{len(valid_files)}. Pipeline processing is separate.")
